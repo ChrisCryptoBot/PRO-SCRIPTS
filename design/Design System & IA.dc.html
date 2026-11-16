@@ -115,7 +115,7 @@
 <div style="display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--color-text);padding-top:10px"><h5 style="margin:0">Banners, panels, tags</h5>
 <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--color-accent);color:var(--color-bg)"><b>Needs input</b><span style="font-size:13px">Confirm record start</span><span style="margin-left:auto;border:2px solid var(--color-bg);padding:4px 8px;font-weight:800;font-size:12px">Confirm →</span></div>
 <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="tag tag-accent">pending</span><span class="tag tag-neutral">accepted</span><span class="tag tag-outline">advisory</span><span class="tag" style="background:var(--color-text);color:var(--color-bg)">verified</span><span class="tag" style="background:var(--color-accent);color:var(--color-bg)">blocking</span></div>
-<div style="border:1px dashed var(--color-accent-700);padding:6px 8px;font-size:11px;color:var(--color-accent-800)">OPEN DECISION · Pricing: mix: a dashed red outline marks every place an undecided business choice plugs in. Hidden with the showDecisions prop.</div>
+<div style="border:1px dashed var(--color-accent-700);padding:6px 8px;font-size:11px;color:var(--color-accent-800)">OPEN DECISION · Pricing: mix: (preview mode only) a dashed red outline marks where an alternative business choice would plug in. Hidden with the showDecisions prop.</div>
 </div>
 
 <div style="display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--color-text);padding-top:10px"><h5 style="margin:0">Screen states (every screen)</h5>
@@ -125,8 +125,8 @@
 </section>
 
 <section style="display:flex;flex-direction:column;gap:16px">
-<h2 style="margin:0">5 · Open decisions: where each answer plugs in</h2>
-<p style="margin:0;max-width:70ch">None is decided. Each is a prop on the prototype (Tweaks) so you can preview every answer in place.</p>
+<h2 style="margin:0">5 · Decisions (made 2026-11-16) and where each one shows</h2>
+<p style="margin:0;max-width:70ch">Decided: <b>local-first</b> (the engine runs on this PC; the browser UI talks to it), <b>per-page pricing</b> ($2.00, Net 30; audio hours and seats metered but not billed), <b>human finishing offered</b> in v1. The props stay on the prototype (Tweaks, “showDecisions”) only to preview the alternatives; by default the screens show the decided answer as plain text, with no dashed red boxes.</p>
 <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:2px solid var(--color-text)">
 <sc-for list="{{ decisions }}" as="d" hint-placeholder-count="3"><div style="padding:14px 16px 14px 0;display:flex;flex-direction:column;gap:8px"><b style="font-size:18px">{{ d.t }}</b><span style="font-size:12px;font-family:ui-monospace,Menlo,monospace;opacity:.7">{{ d.p }}</span><sc-for list="{{ d.w }}" as="w" hint-placeholder-count="4"><div style="border-top:1px solid var(--color-divider);padding-top:6px;font-size:13px"><b>{{ w.s }}</b> · {{ w.d }}</div></sc-for></div></sc-for>
 </div>
