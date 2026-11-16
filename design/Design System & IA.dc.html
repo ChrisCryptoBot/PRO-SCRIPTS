@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="_ds/modernist-224ea665-f0a5-41ad-82a1-25563390564d/styles.css">
+<script src="_ds/modernist-224ea665-f0a5-41ad-82a1-25563390564d/_ds_bundle.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&display=swap">
+<style>body{margin:0}a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-600)}</style>
+</helmet>
+<div style="background:var(--color-bg);color:var(--color-text);font-family:var(--font-body);min-height:100vh">
+<div style="max-width:1200px;margin:0 auto;padding:40px 32px 80px;display:flex;flex-direction:column;gap:56px">
+
+<header style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;border-bottom:2px solid var(--color-text);padding-bottom:28px">
+<div style="display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;align-items:center;gap:12px"><div style="width:40px;height:40px;background:var(--color-accent);display:flex;flex-direction:column;justify-content:center;gap:5px;padding:0 8px"><span style="height:3px;background:var(--color-bg)"></span><span style="height:3px;background:var(--color-bg)"></span><span style="height:3px;width:60%;background:var(--color-bg)"></span></div><span style="font-weight:800;font-size:30px;letter-spacing:-.02em">Pro Scripts</span></div>
+<h1 style="margin:0;font-size:44px">Design system &amp; information architecture</h1>
+<p style="margin:0;font-size:16px;max-width:52ch">Built on the Modernist system: Archivo, ink on a light ground, one red, zero radius, 2px rules. The record itself is set in Courier, exactly as the builder prints it.</p>
+<div style="display:flex;gap:10px"><a class="btn btn-primary" href="Pro Scripts.dc.html">Open the prototype →</a><a class="btn btn-secondary" href="Implementation Map.dc.html">Implementation map</a></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:0;border-top:2px solid var(--color-text)">
+<div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:10px 0;opacity:.6">The one rule</div>
+<div style="font-weight:800;font-size:28px;line-height:1.15;letter-spacing:-.015em">Red means a person has to decide something here.</div>
+<p style="margin:12px 0 0;font-size:14px;max-width:52ch">Pending review items, “needs your input”, blocking checks, machine proposals on the page, and the one primary action. Everything finished is ink. When the screen has no red, the job is ready to deliver. This puts “no machine change is applied silently” into the color system itself.</p>
+</div>
+</header>
+
+<section style="display:flex;flex-direction:column;gap:16px">
+<h2 style="margin:0">1 · The major calls, and why</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:2px solid var(--color-text)">
+<sc-for list="{{ calls }}" as="c" hint-placeholder-count="8"><div style="padding:16px 16px 16px 0;border-bottom:1px solid var(--color-divider);display:grid;grid-template-columns:36px minmax(0,1fr);gap:8px"><b style="font-size:22px;color:var(--color-accent-700)">{{ c.n }}</b><div style="display:flex;flex-direction:column;gap:4px"><b style="font-size:16px">{{ c.t }}</b><span style="font-size:14px;text-wrap:pretty">{{ c.b }}</span></div></div></sc-for>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:16px">
+<h2 style="margin:0">2 · Information architecture</h2>
+<p style="margin:0;max-width:70ch">Two shells. Staff (Owner, Editor, Proofer, Billing) get a left rail; it collapses in the workspace so the page and evidence get the width. Reporters get a separate portal with a top bar and client-friendly stages. The job is the unit of work; the case holds what every volume reuses.</p>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:2px solid var(--color-text)">
+<sc-for list="{{ tree }}" as="t" hint-placeholder-count="4"><div style="padding:14px;border-right:1px solid var(--color-divider);display:flex;flex-direction:column;gap:6px"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-accent-700)">{{ t.k }}</span><b style="font-size:17px">{{ t.t }}</b><sc-for list="{{ t.c }}" as="x" hint-placeholder-count="3"><span style="font-size:13px;border-top:1px solid var(--color-divider);padding-top:4px">{{ x }}</span></sc-for></div></sc-for>
+</div>
+<h4 style="margin:12px 0 0">Screen map × roles</h4>
+<table class="table"><thead><tr><th>#</th><th>Screen (brief §7)</th><th>Owner</th><th>Editor</th><th>Proofer</th><th>Billing</th><th>Reporter</th><th>Reached from</th></tr></thead><tbody>
+<sc-for list="{{ map }}" as="m" hint-placeholder-count="11"><tr><td>{{ m.n }}</td><td><b>{{ m.s }}</b></td><td>{{ m.o }}</td><td>{{ m.e }}</td><td>{{ m.p }}</td><td>{{ m.b }}</td><td>{{ m.r }}</td><td style="font-size:12px">{{ m.f }}</td></tr></sc-for>
+</tbody></table>
+<span style="font-size:12px;opacity:.7">● full · ◐ limited (read-only or own records) · — hidden. Every screen has empty, loading, error and needs-input states; switch them from the prototype's top bar.</span>
+<h4 style="margin:12px 0 0">Core flows</h4>
+<sc-for list="{{ flows }}" as="f" hint-placeholder-count="2"><div style="display:flex;flex-direction:column;gap:6px"><b style="font-size:13px">{{ f.t }}</b><div style="display:flex;flex-wrap:wrap;gap:0"><sc-for list="{{ f.s }}" as="s" hint-placeholder-count="8"><div style="display:flex;align-items:stretch"><div style="border:2px solid var(--color-text);border-right:0;padding:8px 10px;font-size:12px;background:{{ s.bg }};color:{{ s.fg }};display:flex;flex-direction:column;max-width:150px"><b>{{ s.a }}</b><span style="opacity:.8">{{ s.b }}</span></div></div></sc-for><div style="border-left:2px solid var(--color-text)"></div></div></div></sc-for>
+<span style="font-size:12px;opacity:.7">Red steps stop for a person. Everything else runs in the background and notifies.</span>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:16px">
+<h2 style="margin:0">3 · Tokens</h2>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px">
+<div style="display:flex;flex-direction:column;gap:10px">
+<h5 style="margin:0">Color roles · from Modernist styles.css</h5>
+<sc-for list="{{ colors }}" as="c" hint-placeholder-count="8"><div style="display:grid;grid-template-columns:56px 170px minmax(0,1fr);gap:12px;align-items:center;border-top:1px solid var(--color-divider);padding-top:6px"><span style="height:32px;background:{{ c.v }};border:1px solid var(--color-divider)"></span><code style="font-size:12px">{{ c.t }}</code><span style="font-size:13px">{{ c.u }}</span></div></sc-for>
+</div>
+<div style="display:flex;flex-direction:column;gap:10px">
+<h5 style="margin:0">Type</h5>
+<div style="border-top:1px solid var(--color-divider);padding-top:6px"><div style="font-weight:800;font-size:42px;line-height:1.1;letter-spacing:-.015em">Archivo 800</div><span style="font-size:12px;opacity:.7">Headings, numbers that matter (counts, ETA, amounts). h1 42 · h2 32 · h3 25 · h4 20</span></div>
+<div style="border-top:1px solid var(--color-divider);padding-top:6px"><div style="font-size:15px">Archivo 400 / 600 at 15, 14, 13, 12, 11</div><span style="font-size:12px;opacity:.7">UI text. 11px uppercase +0.1em tracking for kickers.</span></div>
+<div style="border-top:1px solid var(--color-divider);padding-top:6px"><div style="font-family:'Courier Prime','Courier New',monospace;font-size:15px;white-space:pre">              THE COURT:  Okay.  This next</div><span style="font-size:12px;opacity:.7">Courier Prime: the record only (pages, decodes, proposed lines, review notes). Metric-compatible with Courier 12, so 55 characters fill the same measure as the printed page.</span></div>
+<div style="border-top:1px solid var(--color-divider);padding-top:6px"><div style="font-family:ui-monospace,Menlo,monospace;font-size:13px">INA-017 · p7:1 · 40:13.2</div><span style="font-size:12px;opacity:.7">System mono: IDs, page:line, timecodes.</span></div>
+<h5 style="margin:8px 0 0">Space, edges, elevation</h5>
+<div style="display:flex;align-items:flex-end;gap:8px;border-top:1px solid var(--color-divider);padding-top:8px"><sc-for list="{{ spaces }}" as="s" hint-placeholder-count="6"><div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px"><span style="width:{{ s.w }};height:{{ s.w }};background:var(--color-text)"></span><code style="font-size:10px">{{ s.t }}</code></div></sc-for></div>
+<span style="font-size:13px">Radius 0 everywhere. 2px rules separate major regions (rail, header, dock, page box); 1px rules separate rows. Shadows only on the printed page (sm), popovers (lg) and dialogs (lg).</span>
+</div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:20px">
+<h2 style="margin:0">4 · Components and states</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px">
+
+<div style="display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--color-text);padding-top:10px"><h5 style="margin:0">Buttons · Modernist .btn</h5>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn-primary">Accept fill</button><button class="btn btn-secondary">Edit</button><button class="btn btn-ghost">Reverse decision</button><button class="btn btn-primary" disabled="{{ true }}">Deliver →</button></div>
+<span style="font-size:12px;opacity:.7">Primary: one per region, the decision the evidence supports. Disabled at 45% when the gate or the listen-lock says no. Wide buttons keep labels flush left with the hotkey on the right.</span>
+<button class="btn btn-primary" style="justify-content:flex-start;width:320px"><span style="flex:1;text-align:left">Relabel → THE COURT</span><span style="font:600 11px ui-monospace,Menlo,monospace;opacity:.7">A</span></button>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--color-text);padding-top:10px"><h5 style="margin:0">Review-queue row</h5>
+<sc-for list="{{ qrows }}" as="r" hint-placeholder-count="3"><div style="display:grid;grid-template-columns:10px minmax(0,1fr) 120px;gap:8px;padding:8px 10px;background:{{ r.bg }};border-top:1px solid var(--color-neutral-300)"><span style="width:8px;height:8px;margin-top:5px;background:{{ r.dot }};border:1px solid {{ r.bd }}"></span><span style="display:flex;flex-direction:column;font-size:12px"><b style="font-family:ui-monospace,Menlo,monospace;font-size:11px">{{ r.id }}</b>{{ r.t }}</span><span style="font-size:11px;opacity:.7;text-align:right">{{ r.s }}</span></div></sc-for>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--color-text);padding-top:10px"><h5 style="margin:0">Transcript line · six states</h5>
+<div style="background:var(--color-neutral-100);border:2px solid var(--color-text);padding:3px"><div style="border:1px solid var(--color-text);padding:8px 8px 8px 2px">
+<sc-for list="{{ lines }}" as="l" hint-placeholder-count="6"><div style="display:grid;grid-template-columns:24px minmax(0,1fr) 120px;align-items:center;background:{{ l.bg }};font-family:'Courier Prime','Courier New',monospace;font-size:13px;line-height:24px"><span style="text-align:right;padding-right:6px;opacity:.5;font-size:11.5px">{{ l.n }}</span><span style="white-space:pre;overflow:hidden;color:{{ l.c }};text-decoration:{{ l.d }};text-decoration-color:var(--color-accent)">{{ l.t }}</span><span style="font:600 10px var(--font-body);text-align:right;opacity:.8">{{ l.s }}</span></div></sc-for>
+</div></div>
+<span style="font-size:12px;opacity:.7">Line numbers 1–25 can't be edited. Editing a turn re-wraps it with the builder's rules (55 characters including the indent, labels after 14 spaces) and the 25-line grid reflows.</span>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--color-text);padding-top:10px"><h5 style="margin:0">Evidence</h5>
+<div style="display:flex;gap:10px;align-items:center"><button class="btn btn-primary">▶ Play clip</button><span style="font-size:12px;display:flex;flex-direction:column"><b>40:13.2–40:58.2 · 45.0 s</b><span style="opacity:.7">Not yet listened → ✓ You listened</span></span></div>
+<div style="font-size:12px;color:var(--color-accent-800);background:var(--color-accent-100);padding:6px 8px">Listen-lock: accept/reject on audio evidence unlocks after the clip has played once (standards 3, 4, 5).</div>
+<div style="display:flex;flex-wrap:wrap;gap:0 4px;font-size:13px;border-top:1px solid var(--color-divider);padding-top:6px"><span>My boss name is</span><span style="background:var(--color-accent-100)">Aran,</span><span style="background:var(--color-accent-200);font-weight:800">Mora</span><span style="background:var(--color-accent-200);font-weight:800">Castillo.</span></div>
+<span style="font-size:11px;opacity:.7">Decode tokens: strong fill = 3–4 decodes agree, light = 2, dotted underline = 1. Only words the line didn't already have are marked.</span>
+<sc-for list="{{ scores }}" as="b" hint-placeholder-count="3"><div style="display:grid;grid-template-columns:130px minmax(0,1fr) 40px;gap:8px;align-items:center;font-size:12px"><span style="font-weight:{{ b.fw }}">{{ b.n }}</span><div style="height:12px;background:var(--color-neutral-200)"><div style="height:12px;width:{{ b.w }};background:{{ b.c }}"></div></div><b style="font-family:ui-monospace,Menlo,monospace">{{ b.v }}</b></div></sc-for>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--color-text);padding-top:10px"><h5 style="margin:0">Pipeline stage cell</h5>
+<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--color-divider)"><sc-for list="{{ stages }}" as="s" hint-placeholder-count="5"><div style="padding:6px 8px;border-right:1px solid var(--color-divider);background:{{ s.bg }};color:{{ s.fg }};display:flex;flex-direction:column"><span style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;opacity:.8">{{ s.s }}</span><span style="font-size:12px;font-weight:600">{{ s.n }}</span></div></sc-for></div>
+<span style="font-size:12px;opacity:.7">done · running (pulse) · in review (tint) · blocked (solid red) · not started (muted)</span>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--color-text);padding-top:10px"><h5 style="margin:0">Delivery-gate row · standards as checks</h5>
+<div style="display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--color-divider)"><span style="width:18px;height:18px;display:grid;place-items:center;background:var(--color-text);color:var(--color-bg);font-size:12px;font-weight:800">✓</span><span><b>Record starts at the Court's case call</b><br><span style="font-size:12px;opacity:.75">12:36.0 · confirmed by Riley Scopist</span></span></div>
+<div style="display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--color-divider)"><span style="width:18px;height:18px;border:2px solid var(--color-accent)"></span><span><b>Every (inaudible) re-listened</b><br><span style="font-size:12px;opacity:.75">6 still pending</span></span></div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--color-text);padding-top:10px"><h5 style="margin:0">Banners, panels, tags</h5>
+<div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--color-accent);color:var(--color-bg)"><b>Needs input</b><span style="font-size:13px">Confirm record start</span><span style="margin-left:auto;border:2px solid var(--color-bg);padding:4px 8px;font-weight:800;font-size:12px">Confirm →</span></div>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><span class="tag tag-accent">pending</span><span class="tag tag-neutral">accepted</span><span class="tag tag-outline">advisory</span><span class="tag" style="background:var(--color-text);color:var(--color-bg)">verified</span><span class="tag" style="background:var(--color-accent);color:var(--color-bg)">blocking</span></div>
+<div style="border:1px dashed var(--color-accent-700);padding:6px 8px;font-size:11px;color:var(--color-accent-800)">OPEN DECISION · Pricing: mix: a dashed red outline marks every place an undecided business choice plugs in. Hidden with the showDecisions prop.</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--color-text);padding-top:10px"><h5 style="margin:0">Screen states (every screen)</h5>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--color-divider)"><sc-for list="{{ sstates }}" as="s" hint-placeholder-count="4"><div style="padding:10px;border-right:1px solid var(--color-divider);display:flex;flex-direction:column;gap:4px;background:{{ s.bg }};color:{{ s.fg }}"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.8">{{ s.k }}</span><b style="font-size:13px">{{ s.t }}</b><span style="font-size:11px;opacity:.85">{{ s.b }}</span></div></sc-for></div>
+</div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:16px">
+<h2 style="margin:0">5 · Open decisions: where each answer plugs in</h2>
+<p style="margin:0;max-width:70ch">None is decided. Each is a prop on the prototype (Tweaks) so you can preview every answer in place.</p>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:2px solid var(--color-text)">
+<sc-for list="{{ decisions }}" as="d" hint-placeholder-count="3"><div style="padding:14px 16px 14px 0;display:flex;flex-direction:column;gap:8px"><b style="font-size:18px">{{ d.t }}</b><span style="font-size:12px;font-family:ui-monospace,Menlo,monospace;opacity:.7">{{ d.p }}</span><sc-for list="{{ d.w }}" as="w" hint-placeholder-count="4"><div style="border-top:1px solid var(--color-divider);padding-top:6px;font-size:13px"><b>{{ w.s }}</b> · {{ w.d }}</div></sc-for></div></sc-for>
+</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+ renderVals(){
+  const calls=[
+   ['The printed page is the editor','Pages render at 25 numbered lines in Courier with the box border, generated by the same rules as build_volume.py (verified character for character against the sample). What you correct is what prints; no separate “draft view” to drift from the deliverable.'],
+   ['Three panes around the page','Queue on the left (what needs me), page in the middle (where it is), evidence on the right (why the machine thinks so). Audio is a full-width dock with the record span, markers and every item as a tick, so the timeline doubles as a map of open work.'],
+   ['Evidence before buttons, listening before deciding','Each item shows its decodes, agreement and voice scores above the actions. Decisions that rest on audio unlock only after the clip has played. That puts standards 3–5 into the interaction instead of a policy page.'],
+   ['Proposals are visible, never applied','Machine text appears dashed and red on the page and stays out of the record until someone accepts it. Bulk relabel exists only for strong NAME matches and always opens a confirmation list.'],
+   ['Standards become the delivery gate','Deliver is locked by seven checks that read like the brief’s §8: case call confirmed, inaudibles re-listened, speech reviewed, speakers voice-checked, names verified, zero blocking problems, built from the current version.'],
+   ['Long processing is a stage list, not a spinner','Each pipeline command is a row with progress, a real ETA (~0.5× real time), a log, resume-from-checkpoint and re-run. The engine status lives in the rail on every screen, and the one human step, confirming the case call, is a red row that waits.'],
+   ['One red, used as a signal','Modernist allows a single accent. Using it only for “decide here” makes the dashboard, job list and stage strip readable at a glance: count the red, that is the work.'],
+   ['Reporters get a separate, simpler portal','Different job (answer, download, pay), different words (Received, In progress, Ready for you, Final). Confirmation items carry the clip so the reporter can hear “Lena / Lina” instead of guessing.']
+  ].map((c,i)=>({n:String(i+1).padStart(2,'0'),t:c[0],b:c[1]}));
+  const tree=[
+   {k:'Staff rail',t:'Work',c:['Dashboard','Jobs → Job workspace','New job','Processing view']},
+   {k:'Staff rail',t:'Records',c:['Cases → Case page','Invoices & billing','Team & members','Settings']},
+   {k:'Inside a job',t:'Workspace tabs',c:['Transcript (queues · pages · evidence · audio)','Index builder','Front matter & certificate','Checks & delivery gate','Audit log','Edit / Proofread mode','Deliver']},
+   {k:'Reporter portal',t:'Client',c:['Transcripts (status)','Job: confirm items · downloads','Upload audio','Invoices']}];
+  const R=(n,s,o,e,p,b,r,f)=>({n,s,o,e,p,b,r,f});
+  const map=[R(1,'Dashboard','●','●','◐','◐','—','Rail'),R(2,'Jobs list','●','●','◐','—','—','Rail'),R(3,'New job','●','●','—','—','◐ upload only','Header “New job”'),R(4,'Case page','●','●','—','—','—','Cases, job header'),R(5,'Processing view','●','●','—','—','—','Job row, stage strip, notification'),R(6,'Job workspace','●','●','◐ read + comment','—','—','Job row, dashboard queues'),R(7,'Proofread mode','●','●','●','—','—','Workspace mode switch'),R(8,'Deliver','●','●','—','—','—','Workspace “Deliver”, gate'),R(9,'Reporter portal','◐ preview','—','—','—','●','Email link / portal login'),R(10,'Invoices & billing','●','—','—','●','◐ own','Rail, after delivery'),R(11,'Team & members · Settings','●','◐ personal','◐ personal','—','—','Rail')];
+  const S=(a,b,red)=>({a,b,bg:red?'var(--color-accent)':'var(--color-bg)',fg:red?'var(--color-bg)':'var(--color-text)'});
+  const flows=[{t:'Editor: audio → invoice',s:[S('New job','audio, case, names'),S('Transcribe','~0.5× real time'),S('Confirm record','case call 12:36.0',1),S('Sweep · draft · align · recover · speakers','background'),S('Review queues','inaudible · gap · speaker · name · check',1),S('Build','checks must pass'),S('Deliver','notes + confirmations',1),S('Invoice','63 × $2.00')]},{t:'Reporter: receive → final',s:[S('Email / portal','Ready for you'),S('Answer confirmations','hear the clip, choose',1),S('Download','docx · pdf · notes'),S('Final','editor applies answers')]}];
+  const colors=[['var(--color-bg)','--color-bg','Ground'],['var(--color-surface)','--color-surface','Inputs, selected rail item, info notes'],['var(--color-neutral-100)','--color-neutral-100','Paper: the transcript page'],['var(--color-text)','--color-text','Ink: text, done, verified, playhead'],['var(--color-accent)','--color-accent','Decide here: pending, needs input, blocking, primary action'],['var(--color-accent-100)','--color-accent-100','Selected item, in-review stage, 2-of-4 decode words'],['var(--color-accent-200)','--color-accent-200','Playing line, 3–4-of-4 decode words'],['var(--color-accent-700)','--color-accent-700','Red text at body size (proposed lines, kickers)'],['var(--color-neutral-300)','--color-neutral-300','Empty bars, outside-record waveform']].map(c=>({v:c[0],t:c[1],u:c[2]}));
+  const spaces=[4,8,12,16,24,32].map((w,i)=>({w:w+'px',t:'--space-'+[1,2,3,4,6,8][i]}));
+  const qrows=[{id:'INA-017 · p7:1',t:'Uh, my boss\u2019 name is (inaudible)…',s:'pending',bg:'transparent',dot:'var(--color-accent)',bd:'var(--color-accent)'},{id:'SPK-02 · p7:12 · MAYBE',t:'Absolutely.',s:'selected',bg:'var(--color-accent-100)',dot:'var(--color-accent)',bd:'var(--color-accent)'},{id:'INA-031 · p45:8',t:'So I don\u2019t think it\u2019s anything…',s:'✓ accepted · Riley',bg:'transparent',dot:'transparent',bd:'var(--color-text)'}];
+  const L=(n,t,s,bg,c,d)=>({n,t,s,bg:bg||'transparent',c:c||'var(--color-text)',d:d||'none'});
+  const lines=[L(20,"              MR. GRANT:  That is correct, Your Honor.",'normal'),L(21,"              THE COURT:  Is that your understanding?",'proposed (GAP-03)','transparent','var(--color-accent-700)','underline dashed'),L(24,"              THE COURT:  All right.  Mr. Grant, it's",'playing','var(--color-accent-200)'),L(1,"    A.   Uh, my boss' name is (inaudible).  He's a",'flagged: INA-017'),L(12,"              UNIDENTIFIED SPEAKER:  Absolutely.",'selected','var(--color-neutral-300)'),L(9,"    A.   Yes, sir.  It's a letter from our pastor.",'proofer comment','var(--color-accent-100)')];
+  const scores=[['THE COURT',0.26,1],['MR. ELLIS',0.16],['MS. REYES',0.08]].map(x=>({n:x[0],v:x[1].toFixed(2),w:x[1]*160+'%',c:x[2]?'var(--color-accent)':'var(--color-neutral-500)',fw:x[2]?800:400}));
+  const stages=[['done','Drafting','transparent','var(--color-text)'],['running','Transcription','var(--color-neutral-200)','var(--color-text)'],['in review','Speaker check','var(--color-accent-100)','var(--color-accent-800)'],['blocked','Build + checks','var(--color-accent)','var(--color-bg)'],['not started','Proofread','transparent','var(--color-neutral-600)']].map(x=>({s:x[0],n:x[1],bg:x[2],fg:x[3]}));
+  const sstates=[['Empty','No jobs yet','Says what goes here + the one action','var(--color-bg)','var(--color-text)'],['Loading','Skeleton rows','Pulse on the ground; never a blank page','var(--color-neutral-200)','var(--color-text)'],['Error','Engine stopped at window 23/44','What is safe, what to do, one button','var(--color-bg)','var(--color-accent-800)'],['Needs input','Red banner','Over the normal screen, links to the fix','var(--color-accent)','var(--color-bg)']].map(x=>({k:x[0],t:x[1],b:x[2],bg:x[3],fg:x[4]}));
+  const W=(s,d)=>({s,d});
+  const decisions=[
+   {t:'Desktop vs web',p:'prop: distribution = desktop | web | both',w:[W('Rail engine block','Local engine on this PC vs Pro Scripts server; health + running stage'),W('New job · where to process','Fixed to this PC, server, or per-job opt-in to hosted (logged)'),W('Settings · Processing','Engine location, hosted-model opt-in and its log'),W('Deliver · send','Email + delivery folder (desktop) vs portal link (web)'),W('Reporter portal','Web portal vs emailed confirmation form')]},
+   {t:'Pricing model',p:'prop: pricing = hour | page | seats | mixed',w:[W('New job · estimate','2.90 audio hr × rate, pages × rate, or “included”'),W('Dashboard · billing card','Credit balance / usage meter / seat count'),W('Invoices · Usage & plan tab','One card per model; selected one previews'),W('Team','Seat count appears only under seat pricing')]},
+   {t:'Human finishing add-on',p:'prop: finishing = offered | not offered',w:[W('New job','“Human finishing by Pro Scripts” checkbox and price line'),W('Jobs list','Assignee “Pro Scripts team”'),W('Reporter portal · upload','“Request finished transcript” option'),W('Estimate','Add-on priced separately from the base model')]}];
+  return {calls,tree,map,flows,colors,spaces,qrows,lines,scores,stages,sstates,decisions};
+ }
+}
+</script>
+</body>
+</html>

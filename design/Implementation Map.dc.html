@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="_ds/modernist-224ea665-f0a5-41ad-82a1-25563390564d/styles.css">
+<script src="_ds/modernist-224ea665-f0a5-41ad-82a1-25563390564d/_ds_bundle.js"></script>
+<style>body{margin:0}a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-600)}</style>
+</helmet>
+<div style="background:var(--color-bg);color:var(--color-text);font-family:var(--font-body);min-height:100vh">
+<div style="max-width:1240px;margin:0 auto;padding:40px 32px 80px;display:flex;flex-direction:column;gap:40px">
+<header style="border-bottom:2px solid var(--color-text);padding-bottom:20px;display:flex;flex-direction:column;gap:10px">
+<span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-accent-700)">Pro Scripts · developer hand-off</span>
+<h1 style="margin:0">Implementation map</h1>
+<p style="margin:0;max-width:78ch">For each screen: the fields it reads (paths in <code>design_reference/sample_job_bundle.json</code> unless noted), the backend behind each control (<code>crp.py</code> command or builder step), and the gaps: data or actions the design needs that the sample and backend don't provide yet. Prototype data loads from <code>ps-data.js</code>, which copies the bundle verbatim; anything else is flagged under <code>X</code>.</p>
+<div style="display:flex;gap:10px"><a class="btn btn-secondary" href="Pro Scripts.dc.html">Prototype</a><a class="btn btn-secondary" href="Design System &amp; IA.dc.html">Design system &amp; IA</a></div>
+</header>
+
+<sc-for list="{{ screens }}" as="s" hint-placeholder-count="12">
+<section style="display:flex;flex-direction:column;gap:12px;border-top:2px solid var(--color-text);padding-top:14px">
+<div style="display:flex;align-items:baseline;gap:12px"><b style="font-size:13px;color:var(--color-accent-700)">{{ s.n }}</b><h3 style="margin:0">{{ s.t }}</h3><span style="font-size:13px;opacity:.7">{{ s.sub }}</span></div>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,.8fr);gap:24px">
+<div style="display:flex;flex-direction:column;gap:0"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6;padding-bottom:6px">Data fields</span><sc-for list="{{ s.f }}" as="f" hint-placeholder-count="5"><code style="font-size:12px;border-top:1px solid var(--color-divider);padding:4px 0;word-break:break-word">{{ f }}</code></sc-for></div>
+<div style="display:flex;flex-direction:column;gap:0"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6;padding-bottom:6px">Control → backend</span><sc-for list="{{ s.a }}" as="a" hint-placeholder-count="5"><div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:10px;border-top:1px solid var(--color-divider);padding:4px 0;font-size:13px"><span>{{ a.c }}</span><code style="font-size:12px;color:{{ a.col }}">{{ a.b }}</code></div></sc-for></div>
+<div style="display:flex;flex-direction:column;gap:0"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6;padding-bottom:6px">Gaps</span><sc-for list="{{ s.g }}" as="g" hint-placeholder-count="3"><a href="#{{ g.id }}" style="border-top:1px solid var(--color-divider);padding:4px 0;font-size:13px;text-decoration:none;color:var(--color-text)"><b style="color:var(--color-accent-700);font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ g.id }}</b> {{ g.t }}</a></sc-for></div>
+</div>
+</section>
+</sc-for>
+
+<section style="display:flex;flex-direction:column;gap:12px;border-top:2px solid var(--color-text);padding-top:14px">
+<h2 style="margin:0">Gap register</h2>
+<p style="margin:0;max-width:78ch;font-size:14px">Red backend cells above have no command today. The register lists every gap once, with what the UI needs.</p>
+<table class="table"><thead><tr><th style="width:70px">ID</th><th>Gap</th><th>What the UI needs</th><th style="width:120px">Kind</th></tr></thead><tbody>
+<sc-for list="{{ gaps }}" as="g" hint-placeholder-count="20"><tr id="{{ g.id }}"><td><b style="font-family:ui-monospace,Menlo,monospace">{{ g.id }}</b></td><td style="font-size:13px">{{ g.t }}</td><td style="font-size:13px">{{ g.n }}</td><td><span class="tag {{ g.cls }}">{{ g.k }}</span></td></tr></sc-for>
+</tbody></table>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const G={
+ 'G-01':['No activity or performance series','dashboard.activity[]: {date, jobs_completed, pages, member}; members[].last_active_at. Drives Performance chart, “active last 7 days”, Team reports.','data'],
+ 'G-02':['Doe - Pretrial and Smith exist only as dashboard strings','Full job records (client, case, duration, assignee, created, deadline) for every job in the list.','data'],
+ 'G-03':['findcall candidates have no shape','findcall output as JSON: [{kind:start|end, time, text, cause_match, score}]. Smith says “2 candidates” with none listed.','backend'],
+ 'G-04':['Audio times do not follow page order','p6:17 = 17:40, p7:1 = 40:40, p7:12 = 73:59, yet p33:12 = 43:10. Confirm alignment times; the follow-along highlight relies on them rising with page:line.','data'],
+ 'G-05':['Speaker thresholds not exposed','NAME / MAYBE cut-offs used by speakers.py, so the UI can draw the threshold on score bars and scope the bulk accept.','backend'],
+ 'G-06':['Decisions recorded without a person','INA-048 “kept inaudible” and GAP-09 “accepted as (Off the record)” have no decided_by/decided_at. Guardrail G1 needs a reviewer, or these should stay pending.','data'],
+ 'G-07':['Page text outside the excerpt','Only p5–p7 are printed. The workspace needs every page (render() output per page) plus line ids; p43:2 has no line text at all.','data'],
+ 'G-08':['Exhibit label vs printed text; builder spacing','Index exhibit label is “--” while p7:13 prints “Defendant\u2019s Exhibit No.  1 offered”. The two spaces after “No.” look like sent() applying sentence spacing to an abbreviation.','backend'],
+ 'G-09':['Name occurrences lack clip span and decode labels','occurrences[].clip [start,end] and decodes[] as {model, gain, text}. UI currently assumes −2/+3 s and medium.en/distil order.','data'],
+ 'G-10':['Invitations and claimed-job usage','invitations[] {email, role, sent_at, status}; members[].claimed_count for “1 of 3 claimed”.','data'],
+ 'G-11':['No Billing member in sample','A member with role Billing to show the billing-only view.','data'],
+ 'G-12':['Reporter confirmations are bare strings','{id, question, page_line, clip, answer_type: yes_no|choice|text, options[], answer, answered_by, answered_at, source_item}.','data'],
+ 'G-13':['Deliverable versions lack history','{version, built_at, built_by, pages, sha256, delivered_at, delivered_to}.','data'],
+ 'G-14':['Audit log not in bundle','audit.jsonl per SCOPING_ASSISTANT_SPEC §4.3 (ts, job_id, input_sha256, rule/suggestion id, action, before, after, reviewer, tool_version).','backend'],
+ 'G-15':['Stage records lack who / when / version','stages[] {started_at, finished_at, run_by, input_version, command, exit}. Brief §4 requires this.','data'],
+ 'G-16':['Progress and checkpoints are not machine-readable','Per-stage progress {done, total, unit: window}, checkpoint id, ETA; an event stream for notifications. crp.py status prints text only.','backend'],
+ 'G-17':['Invoice PS-2026-001 is a stub','jobs[], pages, issued, status enum (draft · sent · paid · overdue), payments[].','data'],
+ 'G-18':['Pricing undecided','usage {audio_hours, pages, seats_used}, plan, credit_balance, top-ups. Plug points are marked in the UI.','decision'],
+ 'G-19':['Distribution undecided','Engine health endpoint, engine location, hosted opt-in per job + endpoint log (guardrail G8).','decision'],
+ 'G-20':['Case list aggregates','case.created_at; job counts by stage per case.','data'],
+ 'G-21':['Proofread comments','comments[] {page_line, line_id, text, by, at, resolved_by, resolved_at}.','data'],
+ 'G-22':['Index builder write-back','Witness sworn page per witness; marks list; a command to write index_spec.json and run make_index.py on its own.','backend'],
+ 'G-23':['Front matter is line-indexed strings','job.json front/cert keyed by template line numbers. UI needs structured fields mapped to those indices (UFM_HEARING_BUILDER README field map).','backend'],
+ 'G-24':['No command applies a single decision','Accept / edit / relabel / split / merge / insert gap all rewrite part files. Needs “apply decisions.json → parts + audit” (spec §5 scope apply), then align re-run.','backend'],
+ 'G-25':['Delivery and invoicing are manual today','Send: copy to the delivery folder + email/portal; invoice create/send/mark paid.','backend'],
+ 'G-26':['Quest / Elite profiles not in design_reference','Profile fields from FORMAT_SPECIFICATION.md and templates/*.json for the New job and Settings screens.','data'],
+ 'G-27':['No CSV export / bulk endpoints','Jobs export, bulk assign / move / delete.','backend'],
+ 'G-28':['Reporter-facing audio clip','Serving a short clip to the portal (confirm Lena / Lina) without exposing the full recording.','backend']
+};
+const A=(c,b,gap)=>({c,b,col:gap?'var(--color-accent-700)':'var(--color-text)'});
+class Component extends DCLogic {
+ renderVals(){
+  const S=(n,t,sub,f,a,g)=>({n,t,sub,f,a,g:g.map(id=>({id,t:G[id][0]}))});
+  const screens=[
+   S('01','Dashboard','brief §7.1',['dashboard.processing[] {job, stage, progress, eta}','dashboard.needs_input[] {job, what}','dashboard.review_waiting {inaudible, gaps, speakers, names}','dashboard.ready_to_deliver','dashboard.unpaid_invoices[]','dashboard.deadlines[] {date, job}','members[] (count)','workspace.default_rate_per_page, payment_terms'],[A('Needs-input card','→ Processing view (findcall result)'),A('Processing card / ETA','crp.py status',0),A('Queue bars','→ Workspace, queue preselected'),A('Performance 7/30','none',1),A('Billing card','pricing plug point',1)],['G-01','G-02','G-16','G-18']),
+   S('02','Jobs list','brief §7.2',['job.title, client, deadline, assignee, stage, pages, rush','job.audio.duration','job.open_items {inaudible, gaps, speakers, names, checks_blocking}','case.cause','deliverables[] (row expand)'],[A('Open row','→ Workspace / Processing by stage'),A('Downloads DOCX/PDF/TXT','deliverables[].file'),A('RTF','none',1),A('Export CSV, bulk assign/move/delete','none',1),A('Filters stage/client/case/deadline','client-side over job list')],['G-02','G-27']),
+   S('03','New job','brief §7.3',['job.title, rush, deadline, assignee, client','job.audio.file, duration, channels','job.format_profile, hearing_type, hearing_date, volume','job.expected_names[] → job.json asr_prompt','case.* (pre-fill court, county, judge, appearances)','job.template.json: job_id, audio, out_docx, labels, front, cert'],[A('Create job and start','write job.json → crp.py transcribe'),A('Names chips','job.json asr_prompt + case.name_glossary seed'),A('Where to process','distribution plug point',1),A('Price estimate','pricing plug point',1),A('Human finishing','add-on plug point',1),A('Save draft','job.json without starting',0)],['G-18','G-19','G-26']),
+   S('04','Case page','brief §7.4',['case.title, cause, court, county, judge','case.appearances.state[] / defense[] / also_present[] {name, title, sbot, office}','case.name_glossary[] {name, role, confusable_with, occurrences[] {page_line, time, verified, decodes[]}}','case.voice_prints[] {speaker, samples, self_test, source}','case.jobs[]'],[A('Verify name spot','crp.py clip A B --models m1,m2'),A('Add reference clip','job.json speakers.refs'),A('Re-enroll voices','crp.py speakers'),A('Open volume','→ Workspace')],['G-09','G-20']),
+   S('05','Processing view','brief §7.5',['stages[] {stage, status, at, duration, detail}','job.audio.duration (ETA = ~0.5× real time)','job.record {start, start_text, end, end_text, confirmed_by}'],[A('Transcription row / resume','crp.py transcribe (resumable cache)'),A('Confirm record start/end','crp.py findcall → job.json body_minutes'),A('Play candidate','show A B / local audio'),A('Skipped-speech sweep','crp.py gaps --min 5'),A('Alignment','crp.py align'),A('Inaudible recovery','crp.py recover [--ranges]'),A('Speaker check','crp.py speakers'),A('Re-run a stage','same command'),A('Progress %, ETA, log stream','crp.py status (text only)',1)],['G-03','G-15','G-16']),
+   S('06','Job workspace · transcript','brief §7.6',['PAGES = sample_ufm_page.txt (render() rows)','lines[] {id, code, speaker, text, start, end, conf, page_line}','review_items.inaudible[] {id, page_line, line, clip, decodes[] {model, gain, text}, proposed, agreement, status}','review_items.gaps[] {id, span, found, status}','review_items.speakers[] {id, kind, page_line, line, current, suggested, scores, slices, clip, note}','case.name_glossary[].occurrences[]','review_items.checks[] {kind, page_line, message, blocking, allowed}','job.record.start / end'],[A('Click line → play','lines[].start (work/alignment.json)'),A('Play clip','review item clip span over job.audio'),A('Accept / edit fill','apply to part file → crp.py align',1),A('Keep (inaudible)','decision only (audit)',1),A('Relabel speaker','crp.py speakers --apply (NAME) / part edit',1),A('Accept strong matches (bulk)','crp.py speakers --apply'),A('Verify name','crp.py clip A B'),A('Insert skipped speech','part file edit (from review/gaps_out.txt)',1),A('Merge stacked turns','part file edit',1),A('Edit / split / merge turn','part file edit + re-wrap',1),A('Record marker nudge','job.json body_minutes'),A('Speed, ±2/5 s, pedal','client-side player')],['G-04','G-05','G-06','G-07','G-09','G-24']),
+   S('06b','Workspace · index, front matter, checks, audit','brief §7.6',['index.chronological[], index.exhibits[]','job.json front{}, cert{}; reporter_profile','case.appearances','review_items.checks[]; job.json allow_placeholders','job.pages; deliverables[].version'],[A('Rebuild index','make_index.py (inside crp.py build)'),A('Front matter / certificate fields','job.json front / cert lines',1),A('Build','crp.py build (docx → index → docx → checks → PDF)'),A('Build without PDF','crp.py build --no-pdf'),A('Audit log / export','audit.jsonl',1)],['G-08','G-14','G-22','G-23']),
+   S('07','Proofread mode','brief §7.7',['same pages as workspace (read-only)','members[] role = Proofer'],[A('Comment on line','none',1),A('Issues list','none',1)],['G-21']),
+   S('08','Deliver','brief §7.8',['deliverables[] {kind, file, pages, version}','sample_review_notes.txt (editable draft)','reporter_confirmations[] {question, status}','job.client; members[] reporter email'],[A('Preview pages','PDF from crp.py build'),A('Edit review notes','REVIEW_NOTES_*.txt'),A('Send to reporter','copy to delivery folder + email/portal',1),A('Version history','deliverables[].version',0)],['G-12','G-13','G-25']),
+   S('09','Reporter portal','brief §7.9',['job.title, stage (mapped to client stages), pages, deadline','deliverables[]','reporter_confirmations[]','invoice','case.name_glossary (Lena Park occurrence time 41:47.0)'],[A('Answer confirmations','none',1),A('Hear the spot','clip served to portal',1),A('Download','deliverables[].file'),A('Upload audio','→ New job (client-initiated)',1)],['G-12','G-28']),
+   S('10','Invoices & billing','brief §7.10',['invoice {number, client, job, pages, rate, amount, terms, issued, due, status}','dashboard.unpaid_invoices[]','workspace.default_rate_per_page, payment_terms'],[A('Issue & send','none (manual today)',1),A('Mark paid','none',1),A('Usage & plan','pricing plug point',1)],['G-17','G-18','G-25']),
+   S('11','Team & settings','brief §7.11',['members[] {name, role, email, claimed_job_limit, enabled}','reporter_profile {name, csr, expires, title, court, city}','FORMAT_SPECIFICATION.md profiles','workspace.default_rate_per_page, payment_terms','crp.py flags: --model, --models, --min'],[A('Invite member','none',1),A('Save reporter profile','job.json cert defaults',0),A('Processing prefs','crp.py --model / --models / --min'),A('Hosted opt-in','distribution plug point',1),A('Hotkeys & pedal','client-side')],['G-10','G-11','G-19','G-26'])
+  ];
+  const gaps=Object.entries(G).map(([id,v])=>({id,t:v[0],n:v[1],k:v[2],cls:v[2]==='backend'?'tag-accent':v[2]==='decision'?'tag-outline':'tag-neutral'}));
+  return {screens,gaps};
+ }
+}
+</script>
+</body>
+</html>

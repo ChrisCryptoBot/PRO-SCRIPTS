@@ -1,0 +1,1187 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="_ds/modernist-224ea665-f0a5-41ad-82a1-25563390564d/styles.css">
+<script src="_ds/modernist-224ea665-f0a5-41ad-82a1-25563390564d/_ds_bundle.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&display=swap">
+<script src="ps-data.js"></script>
+<style>html,body{margin:0;height:100%;overflow:hidden}a{color:var(--color-accent-700)}a:hover{color:var(--color-accent-600)}button{font-family:inherit}@keyframes psPulse{0%,100%{opacity:1}50%{opacity:.35}}</style>
+</helmet>
+<div style="height:100vh;display:flex;flex-direction:column;background:var(--color-bg);color:var(--color-text);font-family:var(--font-body);font-size:14px">
+
+<div style="flex:none;display:flex;align-items:center;gap:16px;padding:6px 16px;background:var(--color-text);color:var(--color-bg);font-size:12px;flex-wrap:wrap">
+<span style="font-weight:800;letter-spacing:.1em">PROTOTYPE</span>
+<div style="display:flex;align-items:center;gap:4px"><span style="opacity:.6;margin-right:4px">Role</span>
+<sc-for list="{{ roles }}" as="r" hint-placeholder-count="5"><button onClick="{{ r.pick }}" style="border:1px solid {{ r.bd }};background:{{ r.bg }};color:var(--color-bg);padding:3px 8px;font-size:12px;cursor:pointer">{{ r.label }}</button></sc-for></div>
+<div style="display:flex;align-items:center;gap:4px"><span style="opacity:.6;margin-right:4px">Screen state</span>
+<sc-for list="{{ vstates }}" as="r" hint-placeholder-count="5"><button onClick="{{ r.pick }}" style="border:1px solid {{ r.bd }};background:{{ r.bg }};color:var(--color-bg);padding:3px 8px;font-size:12px;cursor:pointer">{{ r.label }}</button></sc-for></div>
+<button onClick="{{ restart }}" style="margin-left:auto;border:1px solid rgba(255,255,255,.35);background:transparent;color:var(--color-bg);padding:3px 8px;font-size:12px;cursor:pointer">Restart core flow</button>
+<a href="Design System &amp; IA.dc.html" style="color:var(--color-bg);opacity:.8">Design system &amp; IA</a>
+<a href="Implementation Map.dc.html" style="color:var(--color-bg);opacity:.8">Implementation map</a>
+</div>
+
+<sc-if value="{{ notReady }}" hint-placeholder-val="{{ false }}"><div style="padding:40px">Loading sample data…</div></sc-if>
+
+<sc-if value="{{ appShell }}" hint-placeholder-val="{{ true }}">
+<div style="flex:1;min-height:0;display:grid;grid-template-columns:{{ railW }} minmax(0,1fr)">
+<aside style="display:flex;flex-direction:column;border-right:2px solid var(--color-divider);min-height:0;overflow:auto;overflow-x:hidden;min-width:0">
+<div style="display:flex;align-items:center;gap:10px;padding:16px;border-bottom:2px solid var(--color-divider)">
+<div style="width:22px;height:22px;background:var(--color-accent);display:flex;flex-direction:column;justify-content:center;gap:3px;padding:0 4px"><span style="height:2px;background:var(--color-bg)"></span><span style="height:2px;background:var(--color-bg)"></span><span style="height:2px;width:60%;background:var(--color-bg)"></span></div>
+<div style="font-weight:800;font-size:18px;letter-spacing:-.01em">Pro Scripts</div>
+</div>
+<nav style="display:flex;flex-direction:column;padding:8px 0">
+<sc-for list="{{ navItems }}" as="n" hint-placeholder-count="6">
+<button onClick="{{ n.go }}" style="display:flex;align-items:center;gap:10px;padding:9px 16px;border:0;background:{{ n.bg }};color:var(--color-text);font-size:14px;font-weight:{{ n.fw }};cursor:pointer;text-align:left" style-hover="background:var(--color-neutral-200)"><span style="width:6px;height:6px;background:{{ n.dot }}"></span><span style="flex:1">{{ n.label }}</span><sc-if value="{{ n.hasBadge }}"><span style="font-size:11px;padding:1px 6px;background:{{ n.badgeBg }};color:{{ n.badgeFg }}">{{ n.badge }}</span></sc-if></button>
+</sc-for>
+</nav>
+<div style="margin-top:auto;border-top:2px solid var(--color-divider);padding:12px 16px;display:flex;flex-direction:column;gap:6px">
+<div style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">Processing engine</div>
+<div style="display:flex;align-items:center;gap:8px"><span style="width:8px;height:8px;background:{{ engineDot }};animation:{{ engineAnim }}"></span><span style="font-weight:600">{{ engineLabel }}</span></div>
+<div style="font-size:12px;opacity:.7">{{ engineSub }}</div>
+<sc-if value="{{ showDecisions }}"><div style="border:1px dashed var(--color-accent-700);padding:6px 8px;font-size:11px;color:var(--color-accent-800)">OPEN DECISION · Distribution: {{ distLabel }}</div></sc-if>
+</div>
+</aside>
+
+<main style="display:flex;flex-direction:column;min-width:0;min-height:0">
+<header style="flex:none;display:flex;align-items:center;gap:16px;padding:10px 20px;border-bottom:2px solid var(--color-divider);position:relative">
+<div style="display:flex;flex-direction:column;min-width:0">
+<sc-if value="{{ hasCrumb }}"><button onClick="{{ crumbGo }}" style="border:0;background:none;padding:0;font-size:12px;color:var(--color-accent-700);cursor:pointer;text-align:left">← {{ crumb }}</button></sc-if>
+<div style="font-weight:800;font-size:20px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ title }}</div>
+</div>
+<div style="margin-left:auto;display:flex;align-items:center;gap:10px">
+<sc-if value="{{ railToggleShow }}"><button class="btn btn-secondary" onClick="{{ railToggle }}" style="white-space:nowrap">{{ railToggleLabel }}</button></sc-if>
+<div style="display:{{ searchDisp }};align-items:center;gap:6px;border:1px solid var(--color-divider);background:var(--color-surface);padding:0 10px;height:34px;width:220px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg><span style="font-size:13px;opacity:.55">Search jobs, cases, names</span></div>
+<sc-if value="{{ canCreate }}"><button class="btn btn-primary" onClick="{{ goNew }}" style="white-space:nowrap">New job</button></sc-if>
+<button class="btn btn-secondary btn-icon" onClick="{{ toggleNotif }}" style="position:relative" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></svg><sc-if value="{{ hasNotif }}"><span style="position:absolute;top:-6px;right:-6px;background:var(--color-accent);color:var(--color-bg);font-size:10px;font-weight:800;padding:1px 5px">{{ notifCount }}</span></sc-if></button>
+<div style="display:flex;align-items:center;gap:8px"><span style="width:32px;height:32px;background:var(--color-text);color:var(--color-bg);display:grid;place-items:center;font-weight:800;font-size:12px">{{ initials }}</span><div style="display:flex;flex-direction:column;line-height:1.2"><span style="font-size:13px;font-weight:600">{{ user }}</span><span style="font-size:11px;opacity:.6">{{ role }}</span></div></div>
+</div>
+<sc-if value="{{ notifOpen }}">
+<div style="position:absolute;right:20px;top:58px;width:380px;background:var(--color-bg);border:2px solid var(--color-text);box-shadow:var(--shadow-lg);z-index:30">
+<div style="padding:10px 14px;border-bottom:2px solid var(--color-divider);font-weight:800">Notifications</div>
+<sc-for list="{{ notifs }}" as="n" hint-placeholder-count="3"><button onClick="{{ n.go }}" style="display:flex;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--color-divider);background:none;padding:10px 14px;cursor:pointer" style-hover="background:var(--color-neutral-200)"><span style="width:8px;height:8px;margin-top:6px;flex:none;background:{{ n.dot }}"></span><span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;font-weight:600">{{ n.t }}</span><span style="font-size:12px;opacity:.7">{{ n.sub }}</span></span></button></sc-for>
+<div style="padding:8px 14px;font-size:11px;opacity:.6">Also sent as desktop / email alerts per Settings → Notifications.</div>
+</div>
+</sc-if>
+</header>
+
+<div style="flex:1;min-height:0;overflow:{{ contentOverflow }};position:relative">
+
+<sc-if value="{{ showInputBanner }}">
+<div style="display:flex;align-items:center;gap:16px;padding:12px 20px;background:var(--color-accent);color:var(--color-bg)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg><div style="display:flex;flex-direction:column"><span style="font-weight:800">{{ inputTitle }}</span><span style="font-size:13px">{{ inputBody }}</span></div><button onClick="{{ panelGo }}" style="margin-left:auto;border:2px solid var(--color-bg);background:transparent;color:var(--color-bg);padding:7px 12px;font-weight:800;cursor:pointer">{{ inputAction }} →</button></div>
+</sc-if>
+
+<sc-if value="{{ showPanel }}">
+<div style="padding:40px 32px;max-width:760px;display:flex;flex-direction:column;gap:16px">
+<sc-if value="{{ isLoading }}"><div style="display:flex;flex-direction:column;gap:10px"><div style="height:14px;width:40%;background:var(--color-neutral-300);animation:psPulse 1.4s infinite"></div><div style="height:48px;background:var(--color-neutral-200);animation:psPulse 1.4s infinite"></div><div style="height:48px;background:var(--color-neutral-200);animation:psPulse 1.4s infinite .2s"></div><div style="height:48px;background:var(--color-neutral-200);animation:psPulse 1.4s infinite .4s"></div></div></sc-if>
+<div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:{{ panelKickerColor }}">{{ panelKicker }}</div>
+<div style="font-weight:800;font-size:28px;letter-spacing:-.015em;line-height:1.15">{{ panelTitle }}</div>
+<p style="margin:0;font-size:15px;max-width:60ch;text-wrap:pretty">{{ panelBody }}</p>
+<sc-if value="{{ hasPanelAction }}"><div><button class="btn btn-primary" onClick="{{ panelGo }}">{{ panelAction }}</button></div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isDash }}">
+<div style="padding:20px;display:flex;flex-direction:column;gap:20px">
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:2px solid var(--color-divider)">
+<button onClick="{{ goInput }}" style="text-align:left;border:0;border-right:2px solid var(--color-divider);background:var(--color-accent);color:var(--color-bg);padding:16px;cursor:pointer;display:flex;flex-direction:column;gap:4px"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase">Needs your input</span><span style="font-weight:800;font-size:40px;line-height:1">{{ dNeeds }}</span><span style="font-size:13px">Smith - Status Hearing: confirm record start (2 candidate case calls found)</span></button>
+<button onClick="{{ goProcPretrial }}" style="text-align:left;border:0;border-right:2px solid var(--color-divider);background:none;padding:16px;cursor:pointer;display:flex;flex-direction:column;gap:6px" style-hover="background:var(--color-neutral-200)"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.7">Processing</span><span style="font-weight:800;font-size:40px;line-height:1">1</span><span style="font-size:13px">Doe - Pretrial - Nov 6, 2025 · Transcription</span><div style="height:6px;background:var(--color-neutral-300)"><div style="height:6px;width:62%;background:var(--color-text)"></div></div><span style="font-size:12px;opacity:.7">62% · ETA 38 min</span></button>
+<button onClick="{{ goWs }}" style="text-align:left;border:0;border-right:2px solid var(--color-divider);background:none;padding:16px;cursor:pointer;display:flex;flex-direction:column;gap:4px" style-hover="background:var(--color-neutral-200)"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.7">Ready to deliver</span><span style="font-weight:800;font-size:40px;line-height:1">{{ dReady }}</span><span style="font-size:13px">{{ dReadySub }}</span></button>
+<button onClick="{{ goInvoices }}" style="text-align:left;border:0;background:none;padding:16px;cursor:pointer;display:flex;flex-direction:column;gap:4px" style-hover="background:var(--color-neutral-200)"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.7">Unpaid invoices</span><span style="font-weight:800;font-size:40px;line-height:1">$988.00</span><span style="font-size:13px">PS-2026-001 · Kay Reporter · due Dec 10, 2026</span></button>
+</div>
+
+<div style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px">
+<section style="border-top:2px solid var(--color-text);padding-top:12px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:baseline;gap:10px"><h4 style="margin:0">Work waiting on me</h4><span style="font-size:12px;opacity:.6">open review items by queue · {{ wsJobTitle }}</span></div>
+<sc-for list="{{ queueBars }}" as="b" hint-placeholder-count="5">
+<button onClick="{{ b.go }}" style="display:grid;grid-template-columns:140px minmax(0,1fr) 40px;align-items:center;gap:12px;border:0;background:none;padding:6px 0;cursor:pointer;text-align:left" style-hover="background:var(--color-neutral-200)"><span style="font-size:14px">{{ b.label }}</span><div style="height:14px;background:var(--color-neutral-200)"><div style="height:14px;width:{{ b.pct }};background:{{ b.color }}"></div></div><span style="font-weight:800;font-size:16px">{{ b.n }}</span></button>
+</sc-for>
+</section>
+<section style="border-top:2px solid var(--color-text);padding-top:12px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:baseline;gap:10px"><h4 style="margin:0">Deadlines</h4><span style="font-size:12px;opacity:.6">November 2026</span></div>
+<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-left:1px solid var(--color-divider);border-top:1px solid var(--color-divider)">
+<sc-for list="{{ calHead }}" as="h" hint-placeholder-count="7"><div style="font-size:10px;letter-spacing:.08em;padding:4px 6px;border-right:1px solid var(--color-divider);border-bottom:2px solid var(--color-divider);opacity:.6">{{ h }}</div></sc-for>
+<sc-for list="{{ cal }}" as="c" hint-placeholder-count="35"><div style="min-height:44px;padding:4px 6px;border-right:1px solid var(--color-divider);border-bottom:1px solid var(--color-divider);background:{{ c.bg }};display:flex;flex-direction:column;gap:2px"><span style="font-size:11px;font-weight:{{ c.fw }};opacity:{{ c.op }}">{{ c.d }}</span><sc-if value="{{ c.has }}"><span style="font-size:10px;line-height:1.2;background:var(--color-text);color:var(--color-bg);padding:1px 3px">{{ c.job }}</span></sc-if></div></sc-for>
+</div>
+</section>
+</div>
+
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px">
+<section style="border-top:2px solid var(--color-text);padding-top:12px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">Performance</h4><div class="seg" style="margin-left:auto"><button class="seg-opt" onClick="{{ perf7 }}" style="border:0;background:{{ perf7bg }};color:{{ perf7fg }}">7 days</button><button class="seg-opt" onClick="{{ perf30 }}" style="border:0;border-left:1px solid var(--color-divider);background:{{ perf30bg }};color:{{ perf30fg }}">30 days</button></div></div>
+<div style="height:110px;display:flex;align-items:flex-end;gap:3px;border-bottom:2px solid var(--color-divider);background:repeating-linear-gradient(to top,transparent 0 27px,var(--color-neutral-300) 27px 28px)"><sc-for list="{{ perfBars }}" as="p" hint-placeholder-count="7"><div style="flex:1;height:{{ p.h }};background:var(--color-neutral-400)"></div></sc-for></div>
+<span style="font-size:12px;opacity:.7">Jobs per day. Sample has no activity series. Bars are placeholders (gap G-01).</span>
+</section>
+<section style="border-top:2px solid var(--color-text);padding-top:12px;display:flex;flex-direction:column;gap:8px">
+<h4 style="margin:0">Team activity</h4>
+<div style="display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--color-divider)"><div style="padding:10px;border-right:1px solid var(--color-divider)"><div style="font-size:11px;opacity:.6">Members</div><div style="font-weight:800;font-size:26px">4</div></div><div style="padding:10px"><div style="font-size:11px;opacity:.6">Active, last 7 days</div><div style="font-weight:800;font-size:26px">—</div></div></div>
+<sc-for list="{{ activity }}" as="a" hint-placeholder-count="4"><div style="display:flex;gap:8px;font-size:12px;border-bottom:1px solid var(--color-divider);padding:4px 0"><span style="opacity:.6;white-space:nowrap">{{ a.at }}</span><span>{{ a.t }}</span></div></sc-for>
+</section>
+<section style="border-top:2px solid var(--color-text);padding-top:12px;display:flex;flex-direction:column;gap:8px">
+<h4 style="margin:0">Billing</h4>
+<div style="display:flex;justify-content:space-between;font-size:13px;border-bottom:1px solid var(--color-divider);padding:4px 0"><span>Receivable (client invoices)</span><b>$988.00</b></div>
+<div style="display:flex;justify-content:space-between;font-size:13px;border-bottom:1px solid var(--color-divider);padding:4px 0"><span>Draft invoices</span><b>{{ draftAmt }}</b></div>
+<div style="display:flex;justify-content:space-between;font-size:13px;border-bottom:1px solid var(--color-divider);padding:4px 0"><span>Default rate</span><b>$2.00 / page · Net 30</b></div>
+<sc-if value="{{ showDecisions }}"><div style="border:1px dashed var(--color-accent-700);padding:8px;font-size:12px;display:flex;flex-direction:column;gap:4px"><span style="font-size:10px;letter-spacing:.1em;color:var(--color-accent-800)">OPEN DECISION · PRICING: {{ priceLabel }}</span><span>{{ priceDash }}</span></div></sc-if>
+</section>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isJobs }}">
+<div style="padding:20px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+<div class="field" style="width:220px"><label>Search</label><input class="input" placeholder="Title, cause no., name"></div>
+<div class="field"><label>Stage</label><select class="input"><option>All stages</option><option>Processing</option><option>Needs input</option><option>Review queues open</option><option>Formatting</option><option>Proofreading</option><option>Delivered</option><option>Invoiced</option><option>Paid</option></select></div>
+<div class="field"><label>Client</label><select class="input"><option>All clients</option><option>Kay Reporter</option></select></div>
+<div class="field"><label>Case</label><select class="input"><option>All cases</option><option>99001-A</option></select></div>
+<div class="field"><label>Deadline</label><select class="input"><option>Any time</option><option>This week</option><option>Overdue</option></select></div>
+<button class="btn btn-secondary" style="margin-left:auto">Export CSV</button>
+</div>
+<sc-if value="{{ hasJobSel }}"><div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--color-text);color:var(--color-bg)"><b>{{ jobSelCount }} selected</b><span style="opacity:.6">Bulk actions apply only when you click them</span><span style="margin-left:auto;display:flex;gap:6px"><button class="btn" style="color:var(--color-bg);border-color:rgba(255,255,255,.4)">Assign…</button><button class="btn" style="color:var(--color-bg);border-color:rgba(255,255,255,.4)">Move to case…</button><button class="btn" style="color:var(--color-bg);border-color:rgba(255,255,255,.4)">Download</button><button class="btn" style="color:var(--color-bg);border-color:rgba(255,255,255,.4)">Delete…</button></span></div></sc-if>
+<table class="table">
+<thead><tr><th style="width:28px"></th><th>Title</th><th>Client</th><th>Case</th><th>Stage</th><th>Open items</th><th>Pages</th><th>Duration</th><th>Due</th><th>Assignee</th><th>Created</th></tr></thead>
+<tbody>
+<sc-for list="{{ jobRows }}" as="j" hint-placeholder-count="3">
+<tr style="cursor:pointer;background:{{ j.bg }}"><td><input type="checkbox" checked="{{ j.sel }}" onChange="{{ j.toggle }}"></td><td onClick="{{ j.open }}"><b>{{ j.title }}</b><sc-if value="{{ j.rush }}"><span class="tag tag-accent" style="margin-left:6px">Rush</span></sc-if></td><td>{{ j.client }}</td><td>{{ j.case }}</td><td onClick="{{ j.open }}"><span class="tag" style="background:{{ j.stBg }};color:{{ j.stFg }};border:1px solid {{ j.stBd }}">{{ j.stage }}</span><sc-if value="{{ j.hasProg }}"><div style="height:4px;margin-top:4px;background:var(--color-neutral-300);width:120px"><div style="height:4px;width:{{ j.prog }};background:var(--color-text)"></div></div><span style="font-size:11px;opacity:.7">{{ j.eta }}</span></sc-if></td><td style="font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ j.items }}</td><td>{{ j.pages }}</td><td>{{ j.duration }}</td><td>{{ j.due }}</td><td>{{ j.assignee }}</td><td>{{ j.created }}</td></tr>
+</sc-for>
+</tbody>
+</table>
+<div style="border:1px solid var(--color-divider);padding:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><b>Doe - Bond Hearing</b><span style="opacity:.6;font-size:12px">row expanded</span><span style="display:flex;gap:6px;margin-left:auto;flex-wrap:wrap"><button class="btn btn-secondary">DOCX v3</button><button class="btn btn-secondary">PDF v3</button><button class="btn btn-secondary">RTF</button><button class="btn btn-secondary">TXT</button><button class="btn btn-secondary">Move…</button><button class="btn btn-secondary">Share…</button><button class="btn btn-ghost">Delete…</button></span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isWs }}">
+<div style="height:100%;display:flex;flex-direction:column;min-height:0">
+<div style="flex:none;display:flex;align-items:center;gap:14px;padding:8px 20px;border-bottom:1px solid var(--color-divider);font-size:12px;flex-wrap:wrap">
+<span><span style="opacity:.6">Client</span> <b>Kay Reporter</b></span><span><span style="opacity:.6">Case</span> <b>99001-A</b></span><span><span style="opacity:.6">Due</span> <b>Nov 20, 2026</b></span><span><span style="opacity:.6">Assignee</span> <b>Riley Scopist</b></span><span><span style="opacity:.6">Format</span> <b>Texas UFM · in-court hearing</b></span><span><span style="opacity:.6">Audio</span> <b>7-10-2025 docket recording.mp3 · 2:54:12</b></span>
+<span style="margin-left:auto;display:flex;gap:8px;align-items:center">
+<div class="seg"><button class="seg-opt" onClick="{{ modeEdit }}" style="border:0;background:{{ modeEditBg }};color:{{ modeEditFg }}">Edit</button><button class="seg-opt" onClick="{{ modeProof }}" style="border:0;border-left:1px solid var(--color-divider);background:{{ modeProofBg }};color:{{ modeProofFg }}">Proofread</button></div>
+<button class="btn btn-secondary" onClick="{{ doBuild }}" disabled="{{ cantBuild }}">{{ buildLabel }}</button>
+<button class="btn btn-primary" onClick="{{ goDeliver }}" disabled="{{ cantDeliver }}">Deliver →</button>
+</span>
+</div>
+<div style="flex:none;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));border-bottom:2px solid var(--color-divider)">
+<sc-for list="{{ stageCells }}" as="c" hint-placeholder-count="12"><button onClick="{{ c.go }}" title="{{ c.detail }}" style="border:0;border-right:1px solid var(--color-divider);background:{{ c.bg }};color:{{ c.fg }};padding:6px 8px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:1px;min-width:0"><span style="font-size:10px;letter-spacing:.06em;text-transform:uppercase;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.n }} · {{ c.status }}</span><span style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.stage }}</span></button></sc-for>
+</div>
+<div style="flex:none;display:flex;gap:0;border-bottom:2px solid var(--color-divider);padding:0 12px">
+<sc-for list="{{ wsTabs }}" as="t" hint-placeholder-count="5"><button onClick="{{ t.go }}" style="border:0;background:none;padding:10px 12px;font-size:13px;font-weight:{{ t.fw }};cursor:pointer;box-shadow:{{ t.sh }};color:var(--color-text)">{{ t.label }}<sc-if value="{{ t.hasN }}"><span style="margin-left:6px;font-size:11px;padding:0 5px;background:{{ t.nBg }};color:{{ t.nFg }}">{{ t.n }}</span></sc-if></button></sc-for>
+</div>
+
+<sc-if value="{{ tabTranscript }}">
+<div style="flex:1;min-height:0;display:grid;grid-template-columns:250px minmax(600px,1fr) 340px;overflow-x:auto">
+
+<div style="border-right:2px solid var(--color-divider);overflow:auto;min-height:0">
+<sc-if value="{{ isEditMode }}">
+<sc-for list="{{ queues }}" as="qq" hint-placeholder-count="5">
+<div style="border-bottom:1px solid var(--color-divider)">
+<button onClick="{{ qq.go }}" style="display:flex;align-items:center;gap:8px;width:100%;border:0;background:{{ qq.bg }};padding:10px 14px;cursor:pointer;text-align:left"><span style="font-weight:800;font-size:14px;flex:1">{{ qq.label }}</span><span style="font-size:11px;opacity:.6">{{ qq.done }}/{{ qq.total }} decided</span><span style="min-width:22px;text-align:center;font-size:12px;font-weight:800;padding:1px 6px;background:{{ qq.nBg }};color:{{ qq.nFg }}">{{ qq.n }}</span></button>
+<sc-if value="{{ qq.open }}">
+<sc-if value="{{ qq.isSpk }}"><div style="padding:6px 14px 8px;display:flex;flex-direction:column;gap:4px"><button class="btn btn-secondary" onClick="{{ bulkOpen }}" disabled="{{ noBulk }}" style="justify-content:flex-start;font-size:12px">Accept all strong NAME matches ({{ bulkN }})…</button><span style="font-size:11px;opacity:.65">Bulk accept is always a deliberate action with a confirmation list. MAYBE and CHECK are never included.</span></div></sc-if>
+<sc-for list="{{ qq.items }}" as="i" hint-placeholder-count="4">
+<button onClick="{{ i.go }}" style="display:grid;grid-template-columns:10px minmax(0,1fr);gap:8px;width:100%;border:0;border-top:1px solid var(--color-neutral-300);background:{{ i.bg }};padding:8px 14px;cursor:pointer;text-align:left" style-hover="background:var(--color-neutral-200)">
+<span style="width:8px;height:8px;margin-top:5px;background:{{ i.dot }};border:1px solid {{ i.dotBd }}"></span>
+<span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span style="display:flex;gap:6px;align-items:baseline;font-size:11px"><b style="font-family:ui-monospace,Menlo,monospace">{{ i.id }}</b><span style="opacity:.7">{{ i.loc }}</span><sc-if value="{{ i.hasKind }}"><span style="font-size:10px;padding:0 4px;border:1px solid var(--color-text)">{{ i.kind }}</span></sc-if><span style="margin-left:auto;opacity:.7">{{ i.status }}</span></span><span style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ i.snip }}</span></span>
+</button>
+</sc-for>
+</sc-if>
+</div>
+</sc-for>
+</sc-if>
+<sc-if value="{{ isProofMode }}">
+<div style="padding:12px 14px;border-bottom:2px solid var(--color-divider)"><div style="font-weight:800">Proofread issues</div><div style="font-size:12px;opacity:.7">Read through, click any line to comment. Proofers cannot edit text or billing; the editor resolves each issue.</div></div>
+<sc-for list="{{ commentRows }}" as="c" hint-placeholder-count="2"><div style="padding:10px 14px;border-bottom:1px solid var(--color-divider);display:flex;flex-direction:column;gap:2px"><span style="font-size:11px"><b style="font-family:ui-monospace,Menlo,monospace">{{ c.loc }}</b> · {{ c.who }} · {{ c.at }}</span><span style="font-size:13px">{{ c.text }}</span></div></sc-for>
+<sc-if value="{{ noComments }}"><div style="padding:14px;font-size:13px;opacity:.7">No issues yet.</div></sc-if>
+</sc-if>
+</div>
+
+<div data-pages="1" style="overflow:auto;min-height:0;background:var(--color-neutral-200);padding:20px 24px;display:flex;flex-direction:column;align-items:center;gap:20px;position:relative">
+<sc-for list="{{ pages }}" as="pg" hint-placeholder-count="3">
+<div style="display:flex;flex-direction:column;gap:4px">
+<div style="display:flex;justify-content:space-between;font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.7"><span>Page {{ pg.n }}</span><span>{{ pg.note }}</span></div>
+<div style="background:var(--color-neutral-100);border:2px solid var(--color-text);padding:3px;box-shadow:var(--shadow-sm)"><div style="border:1px solid var(--color-text);padding:14px 18px 14px 6px">
+<sc-for list="{{ pg.rows }}" as="r" hint-placeholder-count="25">
+<div data-ln="{{ r.k }}">
+<sc-if value="{{ r.markStart }}"><button onClick="{{ selStart }}" style="display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:2px 0;cursor:pointer"><span style="flex:1;height:2px;background:var(--color-accent)"></span><span style="font:800 10px var(--font-body);letter-spacing:.08em;color:var(--color-accent-700)">RECORD START {{ recStartLabel }} · CASE CALL</span><span style="width:24px;height:2px;background:var(--color-accent)"></span></button></sc-if>
+<div onClick="{{ r.click }}" onDoubleClick="{{ r.dbl }}" style="display:grid;grid-template-columns:26px 56ch 66px;align-items:center;cursor:pointer;background:{{ r.bg }};font-family:'Courier Prime','Courier New',Courier,monospace;font-size:13.5px;line-height:24px">
+<span style="text-align:right;padding-right:8px;opacity:.55;font-size:12.5px">{{ r.n }}</span>
+<span style="white-space:pre;color:{{ r.col }};text-decoration:{{ r.dec }};text-decoration-color:var(--color-accent)">{{ r.t }}</span>
+<span style="display:flex;gap:3px;justify-content:flex-end"><sc-for list="{{ r.tags }}" as="g" hint-placeholder-count="0"><span onClick="{{ g.go }}" style="font:600 9.5px ui-monospace,Menlo,monospace;padding:1px 4px;background:{{ g.bg }};color:{{ g.fg }};border:1px solid {{ g.bd }};cursor:pointer">{{ g.id }}</span></sc-for></span>
+</div>
+</div>
+</sc-for>
+</div></div>
+</div>
+</sc-for>
+<div style="width:calc(56ch + 140px);max-width:100%;display:flex;flex-direction:column;gap:12px">
+<div style="border-top:2px solid var(--color-text);padding-top:8px;display:flex;flex-direction:column;gap:2px"><b>Pages 8–63: flagged lines only</b><span style="font-size:12px;opacity:.7">The sample excerpt prints pages 5–7. Items on later pages show the line exactly as the review item holds it.</span></div>
+<sc-for list="{{ excerpts }}" as="ex" hint-placeholder-count="6">
+<div style="display:flex;flex-direction:column;gap:2px">
+<div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.7">Page {{ ex.page }}</div>
+<div style="background:var(--color-neutral-100);border:1px solid var(--color-text)">
+<sc-for list="{{ ex.rows }}" as="r" hint-placeholder-count="1"><div data-ex="{{ r.id }}" onClick="{{ r.go }}" style="display:grid;grid-template-columns:26px minmax(0,1fr) 74px;align-items:center;cursor:pointer;background:{{ r.bg }};font-family:'Courier Prime','Courier New',Courier,monospace;font-size:14.5px;line-height:25px;padding:2px 6px 2px 0"><span style="text-align:right;padding-right:8px;opacity:.55;font-size:12.5px">{{ r.ln }}</span><span style="white-space:pre-wrap;color:{{ r.col }}">{{ r.text }}</span><span style="display:flex;justify-content:flex-end"><span style="font:600 9.5px ui-monospace,Menlo,monospace;padding:1px 4px;background:{{ r.tbg }};color:{{ r.tfg }};border:1px solid {{ r.tbd }}">{{ r.id }}</span></span></div></sc-for>
+</div>
+</div>
+</sc-for>
+<button onClick="{{ selEnd }}" style="display:flex;align-items:center;gap:8px;border:0;background:none;padding:2px 0;cursor:pointer"><span style="flex:1;height:2px;background:var(--color-accent)"></span><span style="font:800 10px var(--font-body);letter-spacing:.08em;color:var(--color-accent-700)">RECORD END {{ recEndLabel }} · RECESS · P61</span><span style="width:24px;height:2px;background:var(--color-accent)"></span></button>
+</div>
+</div>
+
+<div style="border-left:2px solid var(--color-divider);overflow:auto;min-height:0;display:flex;flex-direction:column">
+<sc-if value="{{ inspItem }}">
+<div style="padding:14px 16px;border-bottom:2px solid var(--color-divider);display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-accent-700)">{{ itQueue }}</span><b style="font-family:ui-monospace,Menlo,monospace">{{ itId }}</b><sc-if value="{{ itHasKind }}"><span style="font-size:10px;padding:1px 5px;background:var(--color-text);color:var(--color-bg)">{{ itKind }}</span></sc-if><span style="margin-left:auto;font-size:12px;padding:2px 8px;background:{{ itStBg }};color:{{ itStFg }}">{{ itStatus }}</span></div>
+<div style="font-size:12px;opacity:.75">{{ itLoc }}</div>
+<div style="font-size:12px">{{ itExplain }}</div>
+</div>
+<sc-if value="{{ itHasClip }}">
+<div style="padding:12px 16px;border-bottom:1px solid var(--color-divider);display:flex;align-items:center;gap:10px">
+<button onClick="{{ itPlay }}" class="btn btn-primary" style="gap:8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>{{ itPlayLabel }}</button>
+<span style="font-size:12px;display:flex;flex-direction:column"><b>{{ itClip }}</b><span style="opacity:.7">{{ itHeard }}</span></span>
+</div>
+</sc-if>
+<div style="padding:12px 16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">On the page now</span><div style="font-family:'Courier Prime','Courier New',monospace;font-size:14px;background:var(--color-neutral-100);border:1px solid var(--color-divider);padding:8px 10px;line-height:1.5"><sc-for list="{{ itLineSegs }}" as="s" hint-placeholder-count="1"><span style="background:{{ s.bg }};color:{{ s.fg }};font-weight:{{ s.fw }}">{{ s.t }}</span></sc-for></div></div>
+
+<sc-if value="{{ itIsIna }}">
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">Four re-listens · 2 models × 2 volume settings</span>
+<sc-for list="{{ itDecodes }}" as="d" hint-placeholder-count="4"><div style="display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;border-top:1px solid var(--color-divider);padding:6px 0;font-size:13px"><span style="font-size:11px;font-family:ui-monospace,Menlo,monospace;opacity:.75">{{ d.model }}<br>{{ d.gain }}</span><span style="display:flex;flex-wrap:wrap;gap:0 4px"><sc-for list="{{ d.toks }}" as="w" hint-placeholder-count="6"><span style="font-weight:{{ w.fw }};background:{{ w.bg }};color:{{ w.col }};text-decoration:{{ w.dec }}">{{ w.w }}</span></sc-for></span></div></sc-for>
+<div style="display:flex;gap:10px;font-size:11px;opacity:.75;padding-top:4px"><span><span style="background:var(--color-accent-200);font-weight:800;padding:0 3px">word</span> 3–4 agree</span><span><span style="background:var(--color-accent-100);padding:0 3px">word</span> 2 agree</span><span style="text-decoration:underline dotted">word</span> only 1</div>
+<div style="font-size:13px;border-left:0;background:var(--color-surface);padding:8px 10px"><b>Agreement:</b> {{ itAgreement }}</div>
+<sc-if value="{{ itHasProp }}"><div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">Proposed line</span><div style="font-family:'Courier Prime','Courier New',monospace;font-size:14px;border:1px dashed var(--color-accent-700);padding:8px 10px;line-height:1.5"><sc-for list="{{ itPropToks }}" as="w" hint-placeholder-count="6"><span style="background:{{ w.bg }};font-weight:{{ w.fw }}">{{ w.w }}</span></sc-for></div></div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ itIsSpk }}">
+<div style="display:flex;align-items:center;gap:8px;font-size:13px"><span style="padding:3px 8px;border:1px solid var(--color-divider)">{{ itCurrent }}</span><span>→</span><span style="padding:3px 8px;background:var(--color-text);color:var(--color-bg)">{{ itSuggested }}</span></div>
+<div style="display:flex;flex-direction:column;gap:6px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">Voice-print similarity · top 3</span>
+<sc-for list="{{ itScores }}" as="b" hint-placeholder-count="3"><div style="display:grid;grid-template-columns:130px minmax(0,1fr) 40px;gap:8px;align-items:center;font-size:12px"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:{{ b.fw }}">{{ b.name }}</span><div style="height:12px;background:var(--color-neutral-200)"><div style="height:12px;width:{{ b.w }};background:{{ b.c }}"></div></div><b style="font-family:ui-monospace,Menlo,monospace">{{ b.v }}</b></div></sc-for>
+<sc-if value="{{ itNoScores }}"><div style="font-size:13px;padding:8px 10px;background:var(--color-surface)">No reliable voice match: line is under half a second or overlaps other speech.</div></sc-if>
+<sc-if value="{{ itHasSlices }}"><div style="font-size:13px"><b>Slices:</b> {{ itSlices }}</div></sc-if>
+<sc-if value="{{ itHasNote }}"><div style="font-size:13px"><b>Note:</b> {{ itNote }}</div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ itIsName }}">
+<div style="display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--color-divider);font-size:13px"><div style="padding:8px;border-right:1px solid var(--color-divider)"><div style="font-size:11px;opacity:.6">Glossary entry</div><b>{{ itName }}</b><div style="font-size:12px">{{ itRole }}</div></div><div style="padding:8px"><div style="font-size:11px;opacity:.6">Confusable with</div><b>{{ itConf }}</b></div></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">Decodes of this spot · {{ itTime }}</span><sc-for list="{{ itNameDec }}" as="d" hint-placeholder-count="4"><div style="display:flex;justify-content:space-between;border-top:1px solid var(--color-divider);padding:5px 0;font-size:13px"><span style="font-weight:{{ d.fw }}">{{ d.t }}</span><span style="font-size:11px;opacity:.7">{{ d.m }}</span></div></sc-for></div>
+<div style="font-size:13px;background:var(--color-surface);padding:8px 10px">A name changes only when the decodes agree. Disagreement goes to the reporter as a confirmation item.</div>
+</sc-if>
+
+<sc-if value="{{ itIsGap }}">
+<div style="font-size:13px;display:flex;flex-direction:column;gap:6px"><div><b>Silence re-listened:</b> {{ itSpan }} (no voice filter)</div><div><b>Found:</b> “{{ itFound }}”</div><div style="background:var(--color-surface);padding:8px 10px">Proposed lines are shown dashed on page 5, lines 21–23. Rejecting removes them and the page grid reflows.</div></div>
+</sc-if>
+
+<sc-if value="{{ itIsCheck }}">
+<div style="font-size:13px;display:flex;flex-direction:column;gap:6px"><div><b>{{ itCheckKind }}</b> · {{ itBlockLabel }}</div><div>{{ itMessage }}</div><sc-if value="{{ itIsStack }}"><div style="font-family:'Courier Prime','Courier New',monospace;font-size:13px;background:var(--color-neutral-100);border:1px solid var(--color-divider);padding:8px;white-space:pre-wrap">Before (p43:1–2)
+              THE COURT:  …
+              THE COURT:  …
+After merge
+              THE COURT:  … …</div><span style="font-size:12px;opacity:.7">Page 43 is outside the sample excerpt, so the merged text is not shown (gap G-07).</span></sc-if></div>
+</sc-if>
+
+<sc-if value="{{ editing }}">
+<div style="display:flex;flex-direction:column;gap:8px;border:2px solid var(--color-text);padding:10px">
+<sc-if value="{{ editIsSpk }}"><div class="field"><label>Speaker</label><select class="input" value="{{ editSpk }}" onChange="{{ onEditSpk }}"><sc-for list="{{ spkOptions }}" as="o" hint-placeholder-count="8"><option value="{{ o }}">{{ o }}</option></sc-for></select></div></sc-if>
+<sc-if value="{{ editIsText }}"><div class="field"><label>Text (re-wrapped to 55 characters on save)</label><textarea class="input" style="font-family:'Courier Prime','Courier New',monospace" value="{{ editText }}" onChange="{{ onEditText }}"></textarea></div></sc-if>
+<div style="display:flex;gap:8px"><button class="btn btn-primary" onClick="{{ saveEdit }}">Save edit</button><button class="btn btn-secondary" onClick="{{ cancelEdit }}">Cancel</button></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ itPending }}">
+<div style="display:flex;flex-direction:column;gap:8px;border-top:2px solid var(--color-divider);padding-top:12px">
+<sc-if value="{{ itLocked }}"><div style="font-size:12px;color:var(--color-accent-800);background:var(--color-accent-100);padding:6px 8px">Play the clip first. Decisions on audio evidence unlock after you listen.</div></sc-if>
+<div style="display:flex;flex-direction:column;gap:6px"><sc-for list="{{ itActions }}" as="a" hint-placeholder-count="3"><button class="{{ a.cls }}" onClick="{{ a.go }}" disabled="{{ a.disabled }}" style="justify-content:flex-start;width:100%"><span style="flex:1;text-align:left">{{ a.label }}</span><span style="font:600 11px ui-monospace,Menlo,monospace;opacity:.7">{{ a.kbd }}</span></button></sc-for></div>
+<div style="font-size:11px;opacity:.65">P play clip · A / R / E decide · J / K next / previous · Space play/pause. Nothing on the page changes until you decide; each decision is logged with this evidence.</div>
+</div>
+</sc-if>
+<sc-if value="{{ itDecided }}">
+<div style="border:1px solid var(--color-text);padding:10px;display:flex;flex-direction:column;gap:4px;font-size:13px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">Decision record</span><b>{{ itStatus }}</b><span>{{ itDecidedBy }}</span><sc-if value="{{ itHasAfter }}"><span style="font-family:'Courier Prime','Courier New',monospace">{{ itAfter }}</span></sc-if><div><button class="btn btn-ghost" onClick="{{ itReopen }}">Reverse decision</button></div></div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ inspLine }}">
+<div style="padding:14px 16px;border-bottom:2px solid var(--color-divider)"><div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">{{ lnKicker }}</div><div style="font-weight:800;font-size:17px">{{ lnTitle }}</div><div style="font-size:12px;opacity:.75">{{ lnMeta }}</div></div>
+<div style="padding:12px 16px;display:flex;flex-direction:column;gap:10px">
+<button class="btn btn-secondary" onClick="{{ lnPlay }}" style="justify-content:flex-start">▶ Play this turn from {{ lnStart }}</button>
+<sc-if value="{{ lnEditable }}">
+<sc-if value="{{ lnIsS }}"><div class="field"><label>Speaker</label><select class="input" value="{{ editSpk }}" onChange="{{ onEditSpk }}"><sc-for list="{{ spkOptions }}" as="o" hint-placeholder-count="8"><option value="{{ o }}">{{ o }}</option></sc-for></select></div></sc-if>
+<div class="field"><label>Turn text · word for word</label><textarea id="ps-turn" class="input" style="font-family:'Courier Prime','Courier New',monospace;min-height:120px" value="{{ editText }}" onChange="{{ onEditText }}"></textarea></div>
+<div style="font-size:12px;opacity:.75">{{ lnPreview }}</div>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary" onClick="{{ lnSave }}">Save edit</button><button class="btn btn-secondary" onClick="{{ lnSplit }}">Split at cursor</button><button class="btn btn-secondary" onClick="{{ lnMerge }}">Merge with previous</button></div>
+<div style="font-size:11px;opacity:.65">Protected disfluencies (uh-huh, uh-uh, mm-hmm…) are never changed by the machine. Your edits are logged with before/after.</div>
+</sc-if>
+<sc-if value="{{ lnProof }}">
+<div class="field"><label>Comment for the editor</label><textarea class="input" value="{{ commentText }}" onChange="{{ onComment }}" placeholder="e.g. Sounds like “Sampleton,” not “Sample town”"></textarea></div>
+<div><button class="btn btn-primary" onClick="{{ addComment }}">Add issue</button></div>
+</sc-if>
+<button class="btn btn-ghost" onClick="{{ backToItem }}" style="justify-content:flex-start">← Back to review item</button>
+</div>
+</sc-if>
+
+<sc-if value="{{ inspMarker }}">
+<div style="padding:14px 16px;border-bottom:2px solid var(--color-divider)"><div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-accent-700)">Record marker</div><div style="font-weight:800;font-size:17px">{{ mkTitle }}</div><div style="font-size:12px;opacity:.75">Confirmed by Riley Scopist · from crp.py findcall</div></div>
+<div style="padding:12px 16px;display:flex;flex-direction:column;gap:10px">
+<div style="font-weight:800;font-size:28px;font-family:ui-monospace,Menlo,monospace">{{ mkTime }}</div>
+<div style="font-family:'Courier Prime','Courier New',monospace;font-size:14px;background:var(--color-neutral-100);border:1px solid var(--color-divider);padding:8px 10px">“{{ mkText }}”</div>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-secondary" onClick="{{ mkMinus }}">−0.5 s</button><button class="btn btn-secondary" onClick="{{ mkPlus }}">+0.5 s</button><button class="btn btn-secondary" onClick="{{ mkSet }}">Set to playhead</button><button class="btn btn-primary" onClick="{{ mkPlay }}">▶ Play from 5 s before</button></div>
+<div style="font-size:12px;background:var(--color-surface);padding:8px 10px">{{ mkRule }}</div>
+</div>
+</sc-if>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ tabIndex }}">
+<div style="flex:1;min-height:0;overflow:auto;padding:20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-content:start">
+<section style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:baseline;gap:10px"><h4 style="margin:0">Witnesses</h4><span style="font-size:12px;opacity:.6">from SW: / WIT: / X: markup</span></div>
+<table class="table"><thead><tr><th>Witness</th><th>Sworn</th><th>Direct</th><th>Cross</th><th>Redirect</th><th>Recross</th></tr></thead><tbody>
+<sc-for list="{{ witRows }}" as="w" hint-placeholder-count="2"><tr><td><b>{{ w.name }}</b></td><td>{{ w.sw }}</td><td>{{ w.dx }}</td><td>{{ w.cx }}</td><td>{{ w.rd }}</td><td>{{ w.rx }}</td></tr></sc-for>
+</tbody></table>
+<div style="display:flex;align-items:baseline;gap:10px;margin-top:10px"><h4 style="margin:0">Exhibits</h4><span style="font-size:12px;opacity:.6">from EO/EA · DEO/DEA</span></div>
+<table class="table"><thead><tr><th>Side</th><th>No.</th><th>Description</th><th>Offered</th><th>Admitted</th></tr></thead><tbody>
+<tr><td>Defendant</td><td>--</td><td>Character letter (pastor)</td><td>7</td><td>7</td></tr>
+</tbody></table>
+<div style="font-size:12px;opacity:.7">The printed page 7 reads “Defendant's Exhibit No. 1 offered”; the index entry carries label “--”. Gap G-08.</div>
+</section>
+<section style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:baseline;gap:10px"><h4 style="margin:0">Chronological index</h4><span style="font-size:12px;opacity:.6">index_spec.json · prints as page 3</span></div>
+<table class="table"><thead><tr><th>Entry</th><th style="width:90px">Page</th></tr></thead><tbody>
+<sc-for list="{{ chronRows }}" as="r" hint-placeholder-count="9"><tr><td style="font-family:'Courier Prime','Courier New',monospace">{{ r.e }}</td><td><input class="input" value="{{ r.p }}" style="min-height:28px;width:70px"></td></tr></sc-for>
+</tbody></table>
+<div style="display:flex;gap:8px"><button class="btn btn-secondary">Add named mark (ruling, closing, adjourned)</button><button class="btn btn-primary" onClick="{{ doBuild }}">Rebuild index pages</button></div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ tabFront }}">
+<div style="flex:1;min-height:0;overflow:auto;padding:20px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;align-content:start">
+<section style="display:flex;flex-direction:column;gap:10px"><h4 style="margin:0">Cover · page 1</h4>
+<div class="field"><label>Cause number</label><input class="input" value="99001-A"></div>
+<div class="field"><label>Volume</label><input class="input" value="1"></div>
+<div class="field"><label>Style</label><input class="input" value="State of Texas v. Jordan Avery Doe"></div>
+<div class="field"><label>Court</label><input class="input" value="199th Judicial District Court"></div>
+<div class="field"><label>County</label><input class="input" value="Sample County, Texas"></div>
+<div class="field"><label>Presiding</label><input class="input" value="Honorable Patricia Lane"></div>
+<div class="field"><label>Hearing</label><input class="input" value="Bond hearing · July 10, 2025"></div>
+</section>
+<section style="display:flex;flex-direction:column;gap:10px"><h4 style="margin:0">Appearances · page 2</h4>
+<div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">For the State</div>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:8px"><div class="field"><label>Name · title</label><input class="input" value="Ms. Marisol Reyes, ADA"></div><div class="field"><label style="color:var(--color-accent-700)">SBOT · placeholder</label><input class="input" value="[________]" style="border:2px solid var(--color-accent);font-family:ui-monospace,Menlo,monospace"></div></div>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:8px"><div class="field"><label>Name · title</label><input class="input" value="Ms. Dana Whitfield, ADA"></div><div class="field"><label>SBOT</label><input class="input" value="00000001"></div></div>
+<div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">For the Defendant</div>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:8px"><div class="field"><label>Name</label><input class="input" value="Mr. Thomas Grant"></div><div class="field"><label>SBOT</label><input class="input" value="00000002"></div></div>
+<div class="field"><label>Office</label><input class="input" value="100 Main Street, Sampleton, Texas 75000"></div>
+<div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">Also present</div>
+<div class="field"><label>Name · role</label><input class="input" value="Mr. Ellis (first name unconfirmed) · counsel for co-defendant"></div>
+<div style="font-size:12px;opacity:.7">Appearances come from the Case and feed every volume. Edits here update the Case.</div>
+</section>
+<section style="display:flex;flex-direction:column;gap:10px"><h4 style="margin:0">Certificate · page 62</h4>
+<div class="field"><label>Reporter</label><input class="input" value="Kay Reporter, Texas CSR 0000"></div>
+<div class="field"><label>Expires</label><input class="input" value="1/31/2028"></div>
+<div class="field"><label>Title · court</label><input class="input" value="Official Court Reporter · 199th Judicial District Court"></div>
+<div class="field"><label>City</label><input class="input" value="Sampleton, Texas 75000"></div>
+<div class="field"><label style="color:var(--color-accent-700)">Transcript amount · placeholder</label><input class="input" value="$ [____]" style="border:2px solid var(--color-accent);font-family:ui-monospace,Menlo,monospace"></div>
+<div style="font-size:12px;background:var(--color-surface);padding:8px 10px">Two placeholders are allowed (job.json allow_placeholders) and listed as advisory checks. They go to the reporter as confirmation items.</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ tabChecks }}">
+<div style="flex:1;min-height:0;overflow:auto;padding:20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-content:start">
+<section style="display:flex;flex-direction:column;gap:0">
+<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:10px"><h4 style="margin:0">Delivery gate</h4><span style="font-size:12px;opacity:.6">the standards, as checks</span></div>
+<sc-for list="{{ gateRows }}" as="g" hint-placeholder-count="7"><div style="display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--color-divider)"><span style="width:18px;height:18px;display:grid;place-items:center;background:{{ g.bg }};color:var(--color-bg);font-size:12px;font-weight:800;border:2px solid {{ g.bd }}">{{ g.mark }}</span><span style="display:flex;flex-direction:column"><b style="font-size:14px">{{ g.l }}</b><span style="font-size:12px;opacity:.75">{{ g.s }}</span></span></div></sc-for>
+<div style="border-top:2px solid var(--color-text);padding-top:12px;display:flex;gap:8px;align-items:center"><button class="btn btn-primary" onClick="{{ goDeliver }}" disabled="{{ cantDeliver }}">Deliver →</button><span style="font-size:12px;opacity:.75">{{ gateSummary }}</span></div>
+</section>
+<section style="display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center;gap:10px"><h4 style="margin:0">Build</h4><span style="font-size:12px;opacity:.6">crp.py build · finish_volume.py</span><button class="btn btn-secondary" style="margin-left:auto" onClick="{{ doBuild }}" disabled="{{ cantBuild }}">{{ buildLabel }}</button></div>
+<div style="border:1px solid var(--color-divider)"><sc-for list="{{ buildRows }}" as="b" hint-placeholder-count="6"><div style="display:flex;gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--color-divider);font-size:13px;background:{{ b.bg }}"><span style="width:10px;height:10px;background:{{ b.dot }};animation:{{ b.anim }}"></span><span style="flex:1">{{ b.l }}</span><span style="font-size:11px;opacity:.75">{{ b.s }}</span></div></sc-for></div>
+<sc-if value="{{ buildFailed }}"><div style="background:var(--color-accent);color:var(--color-bg);padding:10px 12px;font-size:13px"><b>Build stopped at checks.</b> 1 blocking problem: THE COURT appears twice in a row at p43:2. Merge the turns, then build again.</div></sc-if>
+<sc-if value="{{ buildPassed }}"><div style="border:2px solid var(--color-text);padding:10px 12px;font-size:13px"><b>Build v{{ buildVersion }} passed.</b> 63 pages · 25-line grid intact · 0 long lines · PDF page count verified.</div></sc-if>
+<h5 style="margin:8px 0 0">Check results</h5>
+<sc-for list="{{ checkRows }}" as="c" hint-placeholder-count="3"><button onClick="{{ c.go }}" style="display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;text-align:left;border:0;border-top:1px solid var(--color-divider);background:none;padding:8px 0;cursor:pointer"><span style="font-size:11px;padding:2px 6px;align-self:start;background:{{ c.bg }};color:{{ c.fg }};border:1px solid {{ c.bd }}">{{ c.tag }}</span><span style="display:flex;flex-direction:column"><b style="font-size:13px">{{ c.kind }} · {{ c.loc }}</b><span style="font-size:12px;opacity:.8">{{ c.msg }}</span></span></button></sc-for>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ tabAudit }}">
+<div style="flex:1;min-height:0;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:baseline;gap:10px"><h4 style="margin:0">Audit log</h4><span style="font-size:12px;opacity:.6">append-only · who, when, before/after, evidence</span><button class="btn btn-secondary" style="margin-left:auto">Export JSONL</button></div>
+<table class="table"><thead><tr><th>When</th><th>Who</th><th>Item</th><th>Action</th><th>Before</th><th>After</th><th>Evidence</th></tr></thead><tbody>
+<sc-for list="{{ auditRows }}" as="a" hint-placeholder-count="3"><tr><td style="white-space:nowrap;font-size:12px">{{ a.ts }}</td><td>{{ a.who }}</td><td style="font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ a.id }}</td><td><b>{{ a.action }}</b></td><td style="font-family:'Courier Prime','Courier New',monospace;font-size:13px">{{ a.before }}</td><td style="font-family:'Courier Prime','Courier New',monospace;font-size:13px">{{ a.after }}</td><td style="font-size:12px;opacity:.8">{{ a.evidence }}</td></tr></sc-for>
+</tbody></table>
+</div>
+</sc-if>
+
+<div style="flex:none;border-top:2px solid var(--color-text);background:var(--color-bg);padding:8px 16px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;align-items:center">
+<div style="display:flex;align-items:center;gap:6px">
+<button class="btn btn-secondary btn-icon" onClick="{{ back2 }}" title="Back 2 s (← or pedal left)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg></button>
+<button class="btn btn-primary btn-icon" onClick="{{ playPause }}" title="Play / pause (Space or pedal center)" style="width:44px;height:44px;justify-content:center"><sc-if value="{{ playing }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="4" width="4" height="16"></rect><rect x="6" y="4" width="4" height="16"></rect></svg></sc-if><sc-if value="{{ paused }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"></polygon></svg></sc-if></button>
+<button class="btn btn-secondary btn-icon" onClick="{{ fwd5 }}" title="Forward 5 s (→ or pedal right)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg></button>
+<div style="display:flex;flex-direction:column;margin-left:6px;min-width:150px"><b style="font-family:ui-monospace,Menlo,monospace;font-size:15px">{{ tLabel }} <span style="opacity:.5;font-weight:400">/ 2:54:12</span></b><span style="font-size:11px;opacity:.7">{{ clipLabel }}</span></div>
+</div>
+<div onClick="{{ waveClick }}" style="position:relative;height:46px;cursor:pointer;background:var(--color-surface);grid-column:1 / -1;grid-row:1;margin-top:8px">
+<div style="position:absolute;inset:0;display:flex;align-items:center;gap:1px;padding:0 1px"><sc-for list="{{ wave }}" as="w" hint-placeholder-count="40"><span style="flex:1;height:{{ w.h }};background:{{ w.c }}"></span></sc-for></div>
+<div style="position:absolute;top:0;bottom:0;left:0;width:{{ recL }};background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--color-bg) 70%,transparent) 0 4px,transparent 4px 8px)"></div>
+<div style="position:absolute;top:0;bottom:0;right:0;width:{{ recR }};background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--color-bg) 70%,transparent) 0 4px,transparent 4px 8px)"></div>
+<div style="position:absolute;top:-4px;bottom:0;left:{{ recL }};width:2px;background:var(--color-accent)"><span style="position:absolute;top:0;left:2px;font:800 9px var(--font-body);background:var(--color-accent);color:var(--color-bg);padding:0 3px;white-space:nowrap">START</span></div>
+<div style="position:absolute;top:-4px;bottom:0;right:{{ recR }};width:2px;background:var(--color-accent)"><span style="position:absolute;top:0;right:2px;font:800 9px var(--font-body);background:var(--color-accent);color:var(--color-bg);padding:0 3px;white-space:nowrap">END</span></div>
+<sc-for list="{{ ticks }}" as="k" hint-placeholder-count="8"><span title="{{ k.id }}" style="position:absolute;bottom:0;left:{{ k.l }};width:3px;height:10px;background:{{ k.c }}"></span></sc-for>
+<div style="position:absolute;top:-6px;bottom:-2px;left:{{ playL }};width:2px;background:var(--color-text)"></div>
+</div>
+<div style="display:flex;align-items:center;gap:10px;justify-content:flex-end;flex-wrap:wrap">
+<span style="font-size:11px;opacity:.6">Space play · ←/→ 2 s / 5 s · pedal F3/F4/F5 · P clip · J/K items</span>
+<div class="seg"><sc-for list="{{ rates }}" as="r" hint-placeholder-count="5"><button class="seg-opt" onClick="{{ r.go }}" style="border:0;border-left:1px solid var(--color-divider);background:{{ r.bg }};color:{{ r.fg }};padding:6px 8px">{{ r.l }}</button></sc-for></div>
+<label class="radio" style="font-size:12px"><input type="checkbox" checked="{{ follow }}" onChange="{{ toggleFollow }}"><span class="dot" style="border-radius:0;background:{{ followBg }}"></span>Follow</label>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isNew }}">
+<div style="padding:20px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start">
+<div style="display:flex;flex-direction:column;gap:22px">
+<section style="display:flex;flex-direction:column;gap:12px;border-top:2px solid var(--color-text);padding-top:12px"><h4 style="margin:0">1 · Recording</h4>
+<div style="border:2px dashed var(--color-divider);padding:16px;display:flex;align-items:center;gap:14px;background:var(--color-surface)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" x2="12" y1="3" y2="15"></line></svg><div style="display:flex;flex-direction:column;flex:1"><b>7-10-2025 docket recording.mp3</b><span style="font-size:12px;opacity:.75">2:54:12 · 1 channel · MP3 · uploaded to this PC</span></div><span style="font-size:12px;opacity:.7">MP3 · WAV · FTR · Zoom multi-channel</span></div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+<div class="field"><label>Title</label><input class="input" value="Doe - Bond Hearing - July 10, 2025"></div>
+<div class="field"><label>Attachments</label><input class="input" value="exhibit list.pdf (optional)"></div>
+<label class="radio" style="align-self:end;padding-bottom:8px"><input type="checkbox"><span class="dot" style="border-radius:0"></span>Rush</label>
+</div>
+</section>
+<section style="display:flex;flex-direction:column;gap:12px;border-top:2px solid var(--color-text);padding-top:12px"><h4 style="margin:0">2 · Case and format</h4>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+<div class="field"><label>Case</label><select class="input"><option>State of Texas v. Jordan Avery Doe · 99001-A</option><option>No case (one-off)</option><option>+ New case…</option></select></div>
+<div class="field"><label>Format profile</label><select class="input"><option>Texas UFM · in-court hearing (25 lines, 55 chars, bordered)</option><option>Civil deposition · Quest</option><option>Civil deposition · Elite</option></select></div>
+<div class="field"><label>Hearing type</label><input class="input" value="Bond hearing"></div>
+<div class="field"><label>Hearing date</label><input class="input" value="2025-07-10"></div>
+<div class="field"><label>Volume</label><input class="input" value="1"></div>
+<div class="field"><label>Cloud layout / template</label><input class="input" value="texas_ufm_hearing_base.docx"></div>
+</div>
+<div style="font-size:12px;background:var(--color-surface);padding:8px 10px">Pre-filled from the case: 199th Judicial District Court · Sample County, Texas · Honorable Patricia Lane · appearances for both sides.</div>
+</section>
+<section style="display:flex;flex-direction:column;gap:12px;border-top:2px solid var(--color-text);padding-top:12px"><div style="display:flex;align-items:baseline;gap:10px"><h4 style="margin:0">3 · Names you expect to hear</h4><span style="font-size:12px;opacity:.65">steer recognition (asr_prompt) and seed the name glossary</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:6px"><sc-for list="{{ expNames }}" as="n" hint-placeholder-count="9"><span style="display:inline-flex;align-items:center;gap:6px;border:1px solid var(--color-text);padding:4px 8px;font-size:13px">{{ n }} <span style="opacity:.5">×</span></span></sc-for><span style="border:1px dashed var(--color-divider);padding:4px 8px;font-size:13px;opacity:.7">+ add name</span></div>
+<div style="font-family:ui-monospace,Menlo,monospace;font-size:12px;background:var(--color-neutral-100);border:1px solid var(--color-divider);padding:8px 10px">asr_prompt: Criminal court hearing. Judge Lane, Ms. Reyes, Ms. Whitfield, Mr. Grant, Mr. Ellis, Kevin Doe, Lena Park, State of Texas versus Jordan Doe, Cause number 99001-A, Your Honor.</div>
+</section>
+<section style="display:flex;flex-direction:column;gap:12px;border-top:2px solid var(--color-text);padding-top:12px"><h4 style="margin:0">4 · Who and when</h4>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+<div class="field"><label>Client (reporter)</label><select class="input"><option>Kay Reporter, CSR 0000</option></select></div>
+<div class="field"><label>Deadline</label><input class="input" value="2026-11-20"></div>
+<div class="field"><label>Assignee</label><select class="input"><option>Riley Scopist (1 of 3 claimed)</option><option>Owner Name</option><option>Unassigned</option></select></div>
+<div class="field" style="grid-column:span 2"><label>Notes</label><input class="input" value="Defense motion to reduce bond."></div>
+<div class="field"><label>Tags</label><input class="input" value="bond, 199th"></div>
+</div>
+<sc-if value="{{ showDist }}"><div style="border:1px dashed var(--color-accent-700);padding:10px;display:flex;flex-direction:column;gap:8px"><span style="font-size:10px;letter-spacing:.1em;color:var(--color-accent-800)">OPEN DECISION · DISTRIBUTION: {{ distLabel }}</span>
+<div style="display:flex;gap:16px;flex-wrap:wrap"><sc-for list="{{ procWhere }}" as="o" hint-placeholder-count="2"><label class="radio"><input type="radio" name="where" checked="{{ o.on }}"><span class="dot"></span><span style="display:flex;flex-direction:column"><b>{{ o.l }}</b><span style="font-size:12px;opacity:.75">{{ o.s }}</span></span></label></sc-for></div></div></sc-if>
+<sc-if value="{{ showFin }}"><div style="border:1px dashed var(--color-accent-700);padding:10px;display:flex;align-items:center;gap:10px"><label class="radio"><input type="checkbox"><span class="dot" style="border-radius:0"></span><span style="display:flex;flex-direction:column"><b>Human finishing by Pro Scripts</b><span style="font-size:12px;opacity:.75">Our scopists work the review queues and deliver. Shows as assignee “Pro Scripts team”.</span></span></label><span style="margin-left:auto;font-size:10px;letter-spacing:.1em;color:var(--color-accent-800)">OPEN DECISION · ADD-ON</span></div></sc-if>
+</section>
+</div>
+<aside style="position:sticky;top:20px;display:flex;flex-direction:column;gap:12px;border:2px solid var(--color-text);padding:16px;background:var(--color-bg)">
+<div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">Before you submit</div>
+<div style="display:flex;justify-content:space-between;font-size:13px"><span>Audio</span><b>2:54:12 (2.90 hr)</b></div>
+<div style="display:flex;justify-content:space-between;font-size:13px"><span>Processing time</span><b>≈ 5h 48m</b></div>
+<div style="font-size:12px;opacity:.75">Runs in the background on {{ engineShort }}. Resumes if interrupted. You'll be notified when it needs you (confirm record start) and when queues open.</div>
+<div style="border-top:2px solid var(--color-divider);padding-top:10px;display:flex;flex-direction:column;gap:6px"><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:13px">Price estimate</span><b style="font-size:22px">{{ estAmt }}</b></div><span style="font-size:12px;opacity:.8">{{ estHow }}</span>
+<sc-if value="{{ showDecisions }}"><span style="font-size:10px;letter-spacing:.1em;color:var(--color-accent-800);border:1px dashed var(--color-accent-700);padding:4px 6px">OPEN DECISION · PRICING: {{ priceLabel }}</span></sc-if></div>
+<button class="btn btn-primary" onClick="{{ startJob }}" style="justify-content:flex-start;padding:12px">Create job and start processing →</button>
+<div style="display:flex;gap:8px"><button class="btn btn-secondary">Save draft</button><button class="btn btn-secondary">Calculate price</button></div>
+</aside>
+</div>
+</sc-if>
+
+<sc-if value="{{ isProc }}">
+<div style="padding:20px;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start">
+<div style="display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><div style="display:flex;flex-direction:column"><span style="font-size:12px;opacity:.7">{{ procJob }}</span><b style="font-size:22px">{{ procHeadline }}</b></div><span style="margin-left:auto;display:flex;gap:6px"><button class="btn btn-secondary" onClick="{{ procPause }}" disabled="{{ procNoPause }}">{{ procPauseLabel }}</button><button class="btn btn-secondary" onClick="{{ procInterrupt }}" disabled="{{ procNoPause }}">Simulate interruption</button><button class="btn btn-ghost" onClick="{{ procSkip }}" disabled="{{ procNoPause }}">⏩ Skip ahead (prototype)</button></span></div>
+<sc-if value="{{ procErr }}"><div style="background:var(--color-accent);color:var(--color-bg);padding:12px 14px;display:flex;align-items:center;gap:12px"><div style="display:flex;flex-direction:column"><b>Engine stopped at window {{ procWin }} of 44</b><span style="font-size:13px">The PC went to sleep. Finished windows are cached; nothing is lost.</span></div><button onClick="{{ procResume }}" style="margin-left:auto;border:2px solid var(--color-bg);background:transparent;color:var(--color-bg);padding:7px 12px;font-weight:800;cursor:pointer">Resume from window {{ procWin }} →</button></div></sc-if>
+<sc-if value="{{ procNeeds }}">
+<div style="border:2px solid var(--color-accent);display:flex;flex-direction:column">
+<div style="background:var(--color-accent);color:var(--color-bg);padding:10px 14px;display:flex;flex-direction:column"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase">Needs your input · standard 1</span><b style="font-size:18px">Confirm where the record starts and ends</b></div>
+<div style="padding:14px;display:flex;flex-direction:column;gap:12px">
+<span style="font-size:13px">findcall listened for the Court calling this case (“This next matter is Number …”). Nothing before the call goes into the record.</span>
+<div style="display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:12px;align-items:center;border-top:1px solid var(--color-divider);padding-top:10px"><b style="font-family:ui-monospace,Menlo,monospace;font-size:18px">12:36.0</b><div style="display:flex;flex-direction:column"><span style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--color-accent-700)">Start · case call</span><span style="font-family:'Courier Prime','Courier New',monospace">“Okay.  This next matter this afternoon is Number 99001-A, State of Texas versus Jordan Doe.”</span></div><button class="btn btn-secondary" onClick="{{ playStart }}">▶ Play</button></div>
+<div style="display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:12px;align-items:center;border-top:1px solid var(--color-divider);padding-top:10px"><b style="font-family:ui-monospace,Menlo,monospace;font-size:18px">87:18.0</b><div style="display:flex;flex-direction:column"><span style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--color-accent-700)">End · recess</span><span style="font-family:'Courier Prime','Courier New',monospace">“All right.  We're in recess, and we'll take a short break.”</span></div><button class="btn btn-secondary" onClick="{{ playEnd }}">▶ Play</button></div>
+<div style="font-size:12px;opacity:.75">The 12:36 before the call is excluded and named in the review notes. The rest of the file after 87:18 is scanned for a second call of 99001-A: none found.</div>
+<div style="display:flex;gap:8px"><button class="btn btn-primary" onClick="{{ confirmRecord }}">Confirm 12:36.0 – 87:18.0</button><button class="btn btn-secondary">Adjust on the waveform…</button></div>
+</div></div>
+</sc-if>
+<div style="border:2px solid var(--color-text)">
+<sc-for list="{{ procRows }}" as="r" hint-placeholder-count="8">
+<div style="display:grid;grid-template-columns:28px minmax(0,1fr) 170px 110px;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--color-divider);background:{{ r.bg }}">
+<span style="width:20px;height:20px;display:grid;place-items:center;font-size:11px;font-weight:800;background:{{ r.dot }};color:{{ r.dotFg }};border:2px solid {{ r.dotBd }};animation:{{ r.anim }}">{{ r.mark }}</span>
+<div style="display:flex;flex-direction:column;min-width:0"><b style="font-size:14px">{{ r.name }}</b><span style="font-size:12px;opacity:.7;font-family:ui-monospace,Menlo,monospace">{{ r.cmd }}</span></div>
+<div style="display:flex;flex-direction:column;gap:3px"><div style="height:6px;background:var(--color-neutral-300)"><div style="height:6px;width:{{ r.pct }};background:{{ r.bar }}"></div></div><span style="font-size:11px;opacity:.75">{{ r.sub }}</span></div>
+<span style="display:flex;justify-content:flex-end"><button class="btn btn-ghost" style="font-size:12px" disabled="{{ r.noRerun }}">Re-run</button></span>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{ procDone }}"><div style="display:flex;align-items:center;gap:12px;border:2px solid var(--color-text);padding:12px 14px"><div style="display:flex;flex-direction:column"><b>Review queues are open</b><span style="font-size:13px">6 inaudibles · 1 skipped speech · 4 speakers · 2 names · 1 blocking check</span></div><button class="btn btn-primary" style="margin-left:auto" onClick="{{ goWsFromProc }}">Open workspace →</button></div></sc-if>
+</div>
+<aside style="display:flex;flex-direction:column;gap:12px">
+<div style="border:2px solid var(--color-text);padding:14px;display:flex;flex-direction:column;gap:4px"><span style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">Estimated time left</span><b style="font-size:32px;line-height:1.1">{{ procEta }}</b><span style="font-size:12px;opacity:.75">{{ procEtaSub }}</span></div>
+<div style="font-size:12px;background:var(--color-surface);padding:10px">Safe to close this window or shut the lid: work is checkpointed every window (4.3 min of audio). You'll get a desktop and email alert when input is needed or queues open.</div>
+<div style="display:flex;flex-direction:column;gap:4px"><b style="font-size:13px">Log</b><div style="font-family:ui-monospace,Menlo,monospace;font-size:11px;background:var(--color-text);color:var(--color-bg);padding:10px;height:260px;overflow:auto;display:flex;flex-direction:column;gap:2px"><sc-for list="{{ procLog }}" as="l" hint-placeholder-count="5"><span>{{ l }}</span></sc-for></div></div>
+</aside>
+</div>
+</sc-if>
+
+<sc-if value="{{ isCases }}">
+<div style="padding:20px;display:flex;flex-direction:column;gap:12px">
+<table class="table"><thead><tr><th>Case</th><th>Cause</th><th>Court</th><th>Processing</th><th>In review</th><th>Complete</th><th>Created</th></tr></thead><tbody>
+<tr onClick="{{ goCase }}" style="cursor:pointer"><td><b>State of Texas v. Jordan Avery Doe</b></td><td>99001-A</td><td>199th Judicial District Court</td><td>1</td><td>1</td><td>0</td><td>—</td></tr>
+</tbody></table>
+</div>
+</sc-if>
+
+<sc-if value="{{ isCase }}">
+<div style="padding:20px;display:flex;flex-direction:column;gap:20px">
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:2px solid var(--color-divider)">
+<div style="padding:12px;border-right:1px solid var(--color-divider)"><div style="font-size:11px;opacity:.6">Cause</div><b>99001-A</b></div>
+<div style="padding:12px;border-right:1px solid var(--color-divider)"><div style="font-size:11px;opacity:.6">Court</div><b>199th Judicial District Court</b></div>
+<div style="padding:12px;border-right:1px solid var(--color-divider)"><div style="font-size:11px;opacity:.6">County</div><b>Sample County, Texas</b></div>
+<div style="padding:12px"><div style="font-size:11px;opacity:.6">Judge</div><b>Honorable Patricia Lane</b></div>
+</div>
+<div style="display:flex;gap:0;border-bottom:2px solid var(--color-divider)"><sc-for list="{{ caseTabs }}" as="t" hint-placeholder-count="4"><button onClick="{{ t.go }}" style="border:0;background:none;padding:10px 14px;font-size:13px;font-weight:{{ t.fw }};box-shadow:{{ t.sh }};cursor:pointer;color:var(--color-text)">{{ t.label }}</button></sc-for></div>
+<sc-if value="{{ ctGlossary }}">
+<table class="table"><thead><tr><th>Name</th><th>Role</th><th>Confusable with</th><th>Where spoken</th><th>Decodes</th><th>State</th></tr></thead><tbody>
+<sc-for list="{{ glossRows }}" as="g" hint-placeholder-count="5"><tr><td><b>{{ g.name }}</b></td><td>{{ g.role }}</td><td>{{ g.conf }}</td><td style="font-family:ui-monospace,Menlo,monospace;font-size:12px">{{ g.loc }}</td><td style="font-size:12px">{{ g.dec }}</td><td><span class="tag" style="background:{{ g.bg }};color:{{ g.fg }};border:1px solid {{ g.bd }}">{{ g.state }}</span></td></tr></sc-for>
+</tbody></table>
+</sc-if>
+<sc-if value="{{ ctVoices }}">
+<table class="table"><thead><tr><th>Speaker</th><th>Samples</th><th style="width:40%">Self-test accuracy</th><th>Source</th></tr></thead><tbody>
+<sc-for list="{{ voiceRows }}" as="v" hint-placeholder-count="7"><tr><td><b>{{ v.speaker }}</b></td><td>{{ v.samples }}</td><td><div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:10px;background:var(--color-neutral-200)"><div style="height:10px;width:{{ v.w }};background:{{ v.c }}"></div></div><b style="font-family:ui-monospace,Menlo,monospace">{{ v.p }}</b></div></td><td style="font-size:12px">{{ v.src }}</td></tr></sc-for>
+</tbody></table>
+<div style="font-size:12px;opacity:.75">Prints under 0.85 self-test (red) come from few samples. Add manual reference clips to strengthen them (job.json speakers.refs).</div>
+</sc-if>
+<sc-if value="{{ ctApp }}">
+<table class="table"><thead><tr><th>Side</th><th>Name</th><th>Title / office</th><th>SBOT</th></tr></thead><tbody>
+<tr><td>State</td><td>Ms. Marisol Reyes</td><td>Assistant District Attorney</td><td><span class="tag tag-accent">missing</span></td></tr>
+<tr><td>State</td><td>Ms. Dana Whitfield</td><td>Assistant District Attorney</td><td>00000001</td></tr>
+<tr><td>Defense</td><td>Mr. Thomas Grant</td><td>100 Main Street, Sampleton, Texas 75000</td><td>00000002</td></tr>
+<tr><td>Also present</td><td>Mr. Ellis (first name unconfirmed)</td><td>Counsel for co-defendant</td><td>—</td></tr>
+</tbody></table>
+</sc-if>
+<sc-if value="{{ ctVols }}">
+<table class="table"><thead><tr><th>Job</th><th>Stage</th><th>Pages</th></tr></thead><tbody>
+<tr onClick="{{ goWsPlain }}" style="cursor:pointer"><td><b>job_doe_2025-07-10_bond</b> · Doe - Bond Hearing - July 10, 2025</td><td>{{ bondStage }}</td><td>63</td></tr>
+<tr onClick="{{ goProcPretrial }}" style="cursor:pointer"><td><b>job_doe_2025-11-06_pretrial</b> · Doe - Pretrial - Nov 6, 2025</td><td>Processing · 62%</td><td>—</td></tr>
+</tbody></table>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isDeliver }}">
+<div style="padding:20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) 340px;gap:24px;align-items:start">
+<section style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:baseline;gap:10px"><h4 style="margin:0">Preview</h4><span style="font-size:12px;opacity:.6">{{ delivFile }}</span></div>
+<div style="display:flex;gap:4px;flex-wrap:wrap"><sc-for list="{{ thumbs }}" as="t" hint-placeholder-count="12"><button onClick="{{ t.go }}" title="Page {{ t.n }}" style="width:22px;height:28px;border:1px solid {{ t.bd }};background:{{ t.bg }};font-size:8px;padding:0;cursor:pointer;color:var(--color-text)">{{ t.n }}</button></sc-for></div>
+<div style="background:var(--color-neutral-100);border:2px solid var(--color-text);padding:3px;box-shadow:var(--shadow-sm)"><div style="border:1px solid var(--color-text);padding:12px 14px 12px 4px">
+<sc-for list="{{ prevRows }}" as="r" hint-placeholder-count="25"><div style="display:grid;grid-template-columns:24px auto;font-family:'Courier Prime','Courier New',monospace;font-size:11.5px;line-height:19px"><span style="text-align:right;padding-right:6px;opacity:.5">{{ r.n }}</span><span style="white-space:pre">{{ r.t }}</span></div></sc-for>
+</div></div>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-secondary">Open PDF</button><button class="btn btn-secondary">Open DOCX</button><button class="btn btn-secondary">TXT</button></div>
+</section>
+<section style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:baseline;gap:10px"><h4 style="margin:0">Review notes</h4><span style="font-size:12px;opacity:.6">generated draft · edit before sending</span></div>
+<textarea class="input" value="{{ notes }}" onChange="{{ onNotes }}" style="min-height:520px;font-family:'Courier Prime','Courier New',monospace;font-size:13px;line-height:1.5"></textarea>
+</section>
+<aside style="display:flex;flex-direction:column;gap:14px">
+<div style="border:2px solid var(--color-text);display:flex;flex-direction:column">
+<div style="padding:10px 12px;border-bottom:2px solid var(--color-divider);display:flex;align-items:baseline;gap:8px"><b>Items for the reporter to confirm</b><span style="margin-left:auto;font-size:12px;padding:0 6px;background:var(--color-accent);color:var(--color-bg)">{{ confirmCount }}</span></div>
+<sc-for list="{{ confirmRows }}" as="c" hint-placeholder-count="3"><div style="padding:8px 12px;border-bottom:1px solid var(--color-divider);font-size:13px;display:flex;gap:8px"><span style="flex:1">{{ c.q }}</span><span style="font-size:11px;opacity:.7;white-space:nowrap">{{ c.st }}</span></div></sc-for>
+<button class="btn btn-ghost" style="justify-content:flex-start;margin:6px 8px">+ Add item</button>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px">
+<div class="field"><label>Send to</label><input class="input" value="Kay Reporter · kay.reporter@example.com"></div>
+<div style="display:flex;flex-direction:column;gap:4px;font-size:13px"><label class="radio"><input type="checkbox" checked="{{ true }}"><span class="dot" style="border-radius:0"></span>JULY_10_2025_BOND_HEARING.docx</label><label class="radio"><input type="checkbox" checked="{{ true }}"><span class="dot" style="border-radius:0"></span>JULY_10_2025_BOND_HEARING.pdf</label><label class="radio"><input type="checkbox" checked="{{ true }}"><span class="dot" style="border-radius:0"></span>REVIEW_NOTES_JULY_10_2025.txt</label></div>
+<sc-if value="{{ showDecisions }}"><div style="border:1px dashed var(--color-accent-700);padding:6px 8px;font-size:11px;color:var(--color-accent-800)">OPEN DECISION · DISTRIBUTION: {{ delivHow }}</div></sc-if>
+<button class="btn btn-primary" onClick="{{ doDeliver }}" disabled="{{ cantSend }}" style="justify-content:flex-start;padding:12px">{{ sendLabel }}</button>
+<sc-if value="{{ gateBlocked }}"><span style="font-size:12px;color:var(--color-accent-800)">Locked: {{ gateLeft }}</span></sc-if>
+</div>
+<div style="display:flex;flex-direction:column;gap:0"><b style="font-size:13px;margin-bottom:4px">Version history</b><sc-for list="{{ versions }}" as="v" hint-placeholder-count="2"><div style="display:flex;gap:8px;font-size:12px;border-top:1px solid var(--color-divider);padding:6px 0"><b>v{{ v.v }}</b><span style="flex:1">{{ v.t }}</span><span style="opacity:.7">{{ v.s }}</span></div></sc-for></div>
+</aside>
+</div>
+</sc-if>
+
+<sc-if value="{{ isInv }}">
+<div style="padding:20px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;border-bottom:2px solid var(--color-divider)"><sc-for list="{{ invTabs }}" as="t" hint-placeholder-count="3"><button onClick="{{ t.go }}" style="border:0;background:none;padding:10px 14px;font-size:13px;font-weight:{{ t.fw }};box-shadow:{{ t.sh }};cursor:pointer;color:var(--color-text)">{{ t.label }}</button></sc-for></div>
+<sc-if value="{{ itInvoices }}">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start">
+<table class="table"><thead><tr><th>Number</th><th>Client</th><th>Job</th><th>Pages × rate</th><th>Amount</th><th>Terms</th><th>Due</th><th>Status</th></tr></thead><tbody>
+<tr><td><b>PS-2026-001</b></td><td>Kay Reporter</td><td>—</td><td>—</td><td>$988.00</td><td>Net 30</td><td>2026-12-10</td><td><span class="tag tag-accent">unpaid</span></td></tr>
+<tr style="background:var(--color-accent-100)"><td><b>PS-2026-002</b></td><td>Kay Reporter, CSR 0000</td><td>Doe - Bond Hearing - July 10, 2025</td><td>63 × $2.00</td><td>$126.00</td><td>Net 30</td><td>2026-12-16</td><td><span class="tag" style="background:{{ invBg }};color:{{ invFg }}">{{ invStatus }}</span></td></tr>
+</tbody></table>
+<div style="border:2px solid var(--color-text);padding:16px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;align-items:baseline"><b style="font-size:20px">PS-2026-002</b><span style="margin-left:auto;font-size:12px;opacity:.7">issued 2026-11-16</span></div>
+<div style="font-size:13px">Pro Scripts → Kay Reporter, CSR 0000</div>
+<div style="display:flex;justify-content:space-between;border-top:1px solid var(--color-divider);padding-top:8px;font-size:13px"><span>Doe - Bond Hearing - July 10, 2025<br><span style="opacity:.7">63 final pages × $2.00</span></span><b>$126.00</b></div>
+<div style="display:flex;justify-content:space-between;border-top:2px solid var(--color-text);padding-top:8px"><b>Total</b><b style="font-size:22px">$126.00</b></div>
+<div style="font-size:12px;opacity:.75">Net 30 · due 2026-12-16 · page count from build v{{ buildVersion }}</div>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary" onClick="{{ invSend }}" disabled="{{ invNoSend }}">Issue &amp; send</button><button class="btn btn-secondary" onClick="{{ invPaid }}" disabled="{{ invNoPaid }}">Mark paid</button><button class="btn btn-secondary">PDF</button></div>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ itRates }}">
+<table class="table" style="max-width:720px"><thead><tr><th>Client</th><th>Rate per page</th><th>Terms</th><th>Rush</th></tr></thead><tbody><tr><td>Default</td><td>$2.00</td><td>Net 30</td><td>—</td></tr><tr><td>Kay Reporter, CSR 0000</td><td>$2.00</td><td>Net 30</td><td>—</td></tr></tbody></table>
+</sc-if>
+<sc-if value="{{ itUsage }}">
+<div style="display:flex;flex-direction:column;gap:12px;max-width:900px">
+<div style="font-size:13px;opacity:.8">What Pro Scripts (the software) charges you. Separate from the invoices you send clients. The model is undecided; each option plugs in here.</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:2px solid var(--color-divider)">
+<sc-for list="{{ priceCards }}" as="p" hint-placeholder-count="4"><div style="padding:14px;border-right:1px solid var(--color-divider);background:{{ p.bg }};display:flex;flex-direction:column;gap:6px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--color-accent-800)">{{ p.tag }}</span><b>{{ p.title }}</b><span style="font-size:13px">{{ p.body }}</span><span style="font-size:12px;opacity:.75">{{ p.ui }}</span></div></sc-for>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isTeam }}">
+<div style="padding:20px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;border-bottom:2px solid var(--color-divider);align-items:center"><sc-for list="{{ teamTabs }}" as="t" hint-placeholder-count="4"><button onClick="{{ t.go }}" style="border:0;background:none;padding:10px 14px;font-size:13px;font-weight:{{ t.fw }};box-shadow:{{ t.sh }};cursor:pointer;color:var(--color-text)">{{ t.label }}</button></sc-for><button class="btn btn-primary" style="margin-left:auto;margin-bottom:6px">Invite member</button></div>
+<sc-if value="{{ ttMembers }}">
+<table class="table"><thead><tr><th>Name</th><th>Role</th><th>Email</th><th>Claimed-job limit</th><th>Enabled</th></tr></thead><tbody>
+<tr><td><b>Owner Name</b></td><td>Owner</td><td>owner@example.com</td><td>Unlimited</td><td>Yes</td></tr>
+<tr><td><b>Riley Scopist</b></td><td>Editor</td><td>riley@example.com</td><td>3</td><td>Yes</td></tr>
+<tr><td><b>Sam Proofer</b></td><td>Proofer</td><td>sam@example.com</td><td>5</td><td>Yes</td></tr>
+<tr><td><b>Kay Reporter, CSR 0000</b></td><td>Reporter (client)</td><td>kay.reporter@example.com</td><td>—</td><td>Yes</td></tr>
+</tbody></table>
+<h5 style="margin:8px 0 0">What each role can do</h5>
+<table class="table"><thead><tr><th>Capability</th><th>Owner</th><th>Editor</th><th>Proofer</th><th>Billing</th><th>Reporter</th></tr></thead><tbody>
+<sc-for list="{{ permRows }}" as="p" hint-placeholder-count="8"><tr><td>{{ p.c }}</td><td>{{ p.o }}</td><td>{{ p.e }}</td><td>{{ p.p }}</td><td>{{ p.b }}</td><td>{{ p.r }}</td></tr></sc-for>
+</tbody></table>
+</sc-if>
+<sc-if value="{{ ttOther }}"><div style="font-size:14px;opacity:.75;padding:20px 0">{{ teamOtherText }}</div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isSettings }}">
+<div style="padding:20px;display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px">
+<nav style="display:flex;flex-direction:column;border-top:2px solid var(--color-text)"><sc-for list="{{ setTabs }}" as="t" hint-placeholder-count="6"><button onClick="{{ t.go }}" style="border:0;border-bottom:1px solid var(--color-divider);background:{{ t.bg }};padding:9px 10px;text-align:left;font-size:13px;font-weight:{{ t.fw }};cursor:pointer;color:var(--color-text)">{{ t.label }}</button></sc-for></nav>
+<div style="max-width:760px;display:flex;flex-direction:column;gap:14px">
+<sc-if value="{{ stProfile }}"><h4 style="margin:0">Reporter profile</h4><span style="font-size:13px;opacity:.75">Prints on every certificate.</span>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div class="field"><label>Name</label><input class="input" value="Kay Reporter"></div><div class="field"><label>CSR</label><input class="input" value="Texas CSR 0000"></div><div class="field"><label>Expires</label><input class="input" value="1/31/2028"></div><div class="field"><label>Title</label><input class="input" value="Official Court Reporter"></div><div class="field"><label>Court</label><input class="input" value="199th Judicial District Court"></div><div class="field"><label>City</label><input class="input" value="Sampleton, Texas 75000"></div></div></sc-if>
+<sc-if value="{{ stFormats }}"><h4 style="margin:0">Format profiles</h4>
+<sc-for list="{{ formats }}" as="f" hint-placeholder-count="3"><div style="border:1px solid var(--color-divider);padding:12px;display:flex;flex-direction:column;gap:2px"><b>{{ f.n }}</b><span style="font-size:13px">{{ f.d }}</span><span style="font-size:12px;opacity:.7">{{ f.s }}</span></div></sc-for></sc-if>
+<sc-if value="{{ stRates }}"><h4 style="margin:0">Default rates</h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div class="field"><label>Rate per page</label><input class="input" value="$2.00"></div><div class="field"><label>Payment terms</label><input class="input" value="Net 30"></div></div></sc-if>
+<sc-if value="{{ stProc }}"><h4 style="margin:0">Processing</h4>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div class="field"><label>First-pass model</label><input class="input" value="medium.en · word timestamps · voice filter"></div><div class="field"><label>Recovery models</label><input class="input" value="medium.en + distil-large-v3 · agc + x8 gain"></div><div class="field"><label>Skipped-speech sweep: minimum silence</label><input class="input" value="5 s"></div><div class="field"><label>Window</label><input class="input" value="4.3 min, stepped every 4 min"></div></div>
+<div style="border:1px dashed var(--color-accent-700);padding:12px;display:flex;flex-direction:column;gap:6px"><span style="font-size:10px;letter-spacing:.1em;color:var(--color-accent-800)">OPEN DECISION · DISTRIBUTION: {{ distLabel }}</span><span style="font-size:13px">{{ setDist }}</span><label class="radio"><input type="checkbox"><span class="dot" style="border-radius:0"></span>Allow hosted models, opt-in per job. Each use is logged with the endpoint and the text sent.</label></div></sc-if>
+<sc-if value="{{ stKeys }}"><h4 style="margin:0">Hotkeys &amp; foot pedal</h4>
+<table class="table"><thead><tr><th>Action</th><th>Key</th><th>Pedal</th></tr></thead><tbody><tr><td>Play / pause</td><td>Space · F4</td><td>Center</td></tr><tr><td>Back 2 s (configurable 2–5)</td><td>← · F3</td><td>Left</td></tr><tr><td>Forward 5 s</td><td>→ · F5</td><td>Right</td></tr><tr><td>Play review clip</td><td>P</td><td>—</td></tr><tr><td>Accept / reject / edit</td><td>A / R / E</td><td>—</td></tr><tr><td>Next / previous item</td><td>J / K</td><td>—</td></tr></tbody></table>
+<span style="font-size:12px;opacity:.75">USB pedals present as keyboards; press a pedal to bind it.</span></sc-if>
+<sc-if value="{{ stNotif }}"><h4 style="margin:0">Notifications</h4><div style="display:flex;flex-direction:column;gap:8px;font-size:13px"><label class="radio"><input type="checkbox" checked="{{ true }}"><span class="dot" style="border-radius:0"></span>Needs input (record start, interruption)</label><label class="radio"><input type="checkbox" checked="{{ true }}"><span class="dot" style="border-radius:0"></span>Review queues open</label><label class="radio"><input type="checkbox" checked="{{ true }}"><span class="dot" style="border-radius:0"></span>Build passed / failed</label><label class="radio"><input type="checkbox" checked="{{ true }}"><span class="dot" style="border-radius:0"></span>Reporter answered confirmations</label></div></sc-if>
+<div><button class="btn btn-primary">Save</button></div>
+</div>
+</div>
+</sc-if>
+</div>
+</main>
+</div>
+</sc-if>
+
+<sc-if value="{{ portalShell }}">
+<div style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column">
+<div class="nav" style="padding:12px 24px"><div class="nav-brand" style="display:flex;align-items:center;gap:10px"><span style="width:20px;height:20px;background:var(--color-accent);display:flex;flex-direction:column;justify-content:center;gap:3px;padding:0 4px"><span style="height:2px;background:var(--color-bg)"></span><span style="height:2px;background:var(--color-bg)"></span><span style="height:2px;width:60%;background:var(--color-bg)"></span></span>Pro Scripts <span style="font-weight:400;font-size:13px;opacity:.6">for reporters</span></div><a href="#" onClick="{{ pHome }}">Transcripts</a><a href="#">Invoices</a><span style="font-size:13px">Kay Reporter · Texas CSR 0000</span></div>
+<sc-if value="{{ pShowPanel }}"><div style="padding:40px 24px;max-width:720px;display:flex;flex-direction:column;gap:12px"><div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">{{ panelKicker }}</div><div style="font-weight:800;font-size:28px">{{ panelTitle }}</div><p style="margin:0">{{ panelBody }}</p><sc-if value="{{ hasPanelAction }}"><div><button class="btn btn-primary" onClick="{{ panelGo }}">{{ panelAction }}</button></div></sc-if></div></sc-if>
+<sc-if value="{{ pHomeShow }}">
+<div style="padding:24px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start">
+<div style="display:flex;flex-direction:column;gap:16px">
+<sc-if value="{{ pNeedsAnswers }}"><button onClick="{{ pOpenJob }}" style="text-align:left;border:0;background:var(--color-accent);color:var(--color-bg);padding:16px;cursor:pointer;display:flex;align-items:center;gap:16px"><span style="font-weight:800;font-size:40px;line-height:1">3</span><span style="display:flex;flex-direction:column"><b style="font-size:17px">Questions need your answer</b><span style="font-size:13px">Doe - Bond Hearing: names and spellings to confirm before you sign</span></span><span style="margin-left:auto;font-weight:800">Answer →</span></button></sc-if>
+<h4 style="margin:0">Your transcripts</h4>
+<table class="table"><thead><tr><th>Job</th><th>Status</th><th>Pages</th><th>Due</th><th></th></tr></thead><tbody>
+<tr onClick="{{ pOpenJob }}" style="cursor:pointer"><td><b>Doe - Bond Hearing - July 10, 2025</b></td><td><span class="tag" style="background:{{ pStBg }};color:{{ pStFg }}">{{ pStatus }}</span></td><td>63</td><td>Nov 20, 2026</td><td style="text-align:right">Open →</td></tr>
+<tr><td><b>Doe - Pretrial - Nov 6, 2025</b></td><td><span class="tag tag-neutral">In progress</span></td><td>—</td><td>—</td><td></td></tr>
+</tbody></table>
+<div style="font-size:12px;opacity:.7">Reporters see client-friendly stages only: Received → In progress → Ready for you → Final.</div>
+</div>
+<aside style="display:flex;flex-direction:column;gap:14px">
+<div style="border:2px dashed var(--color-divider);padding:18px;display:flex;flex-direction:column;gap:8px;background:var(--color-surface)"><b>Upload new audio</b><span style="font-size:13px">MP3, WAV, FTR or Zoom files. Add the cause number and hearing date so we can match it to your case.</span><button class="btn btn-primary" style="justify-content:flex-start">Choose files</button>
+<sc-if value="{{ showFin }}"><label class="radio" style="font-size:13px"><input type="checkbox"><span class="dot" style="border-radius:0"></span>Request finished transcript (human finishing)</label></sc-if></div>
+<div style="border-top:2px solid var(--color-text);padding-top:10px;display:flex;flex-direction:column;gap:6px"><b>Invoices</b><div style="display:flex;justify-content:space-between;font-size:13px"><span>PS-2026-001 · due Dec 10</span><b>$988.00</b></div><sc-if value="{{ pInv2 }}"><div style="display:flex;justify-content:space-between;font-size:13px"><span>PS-2026-002 · due Dec 16</span><b>$126.00</b></div></sc-if></div>
+</aside>
+</div>
+</sc-if>
+<sc-if value="{{ pJobShow }}">
+<div style="padding:24px;display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:28px;align-items:start;max-width:1200px">
+<div style="display:flex;flex-direction:column;gap:16px">
+<div><button onClick="{{ pHome }}" style="border:0;background:none;padding:0;color:var(--color-accent-700);cursor:pointer;font-size:12px">← Transcripts</button><h3 style="margin:4px 0 0">Doe - Bond Hearing - July 10, 2025</h3><span style="font-size:13px;opacity:.75">Cause 99001-A · 199th Judicial District Court · 63 pages</span></div>
+<sc-if value="{{ pNotDelivered }}"><div style="border:2px solid var(--color-text);padding:14px">Your transcript is being finished. You'll get an email when it's ready.</div></sc-if>
+<sc-if value="{{ pDelivered }}">
+<div style="border:2px solid var(--color-accent);display:flex;flex-direction:column">
+<div style="background:var(--color-accent);color:var(--color-bg);padding:10px 14px"><b style="font-size:17px">Please confirm</b> <span style="font-size:13px">· your answers update the final transcript</span></div>
+<div style="padding:14px;display:flex;flex-direction:column;gap:18px">
+<div style="display:flex;flex-direction:column;gap:8px"><b>1. Co-counsel's surname: written as “Whitfield”. Correct?</b><div style="display:flex;gap:8px;flex-wrap:wrap"><sc-for list="{{ q0 }}" as="o" hint-placeholder-count="2"><button onClick="{{ o.go }}" class="btn btn-secondary" style="background:{{ o.bg }};color:{{ o.fg }}">{{ o.l }}</button></sc-for></div><sc-if value="{{ q0No }}"><input class="input" placeholder="Correct spelling" value="{{ a0t }}" onChange="{{ onA0t }}" style="max-width:280px"></sc-if></div>
+<div style="display:flex;flex-direction:column;gap:8px"><b>2. Witness first name: attorney says “Lena”; she says what sounds like “Lina”. Which?</b><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn btn-secondary" onClick="{{ pPlayLena }}">▶ Hear it (41:47)</button><sc-for list="{{ q1 }}" as="o" hint-placeholder-count="3"><button onClick="{{ o.go }}" class="btn btn-secondary" style="background:{{ o.bg }};color:{{ o.fg }}">{{ o.l }}</button></sc-for></div></div>
+<div style="display:flex;flex-direction:column;gap:8px"><b>3. SBOT numbers for Ms. Reyes</b><input class="input" placeholder="SBOT number" value="{{ a2 }}" onChange="{{ onA2 }}" style="max-width:280px"></div>
+<sc-for list="{{ pExtra }}" as="x" hint-placeholder-count="0"><div style="display:flex;flex-direction:column;gap:6px"><b>{{ x.q }}</b><input class="input" placeholder="Your answer" style="max-width:380px"></div></sc-for>
+<div style="display:flex;gap:8px;align-items:center"><button class="btn btn-primary" onClick="{{ pSubmit }}" disabled="{{ pCantSubmit }}">{{ pSubmitLabel }}</button><span style="font-size:12px;opacity:.7">{{ pSubmitHint }}</span></div>
+</div></div>
+</sc-if>
+</div>
+<aside style="display:flex;flex-direction:column;gap:12px">
+<b>Downloads</b>
+<sc-for list="{{ pDownloads }}" as="d" hint-placeholder-count="3"><button class="btn btn-secondary" disabled="{{ d.off }}" style="justify-content:flex-start;width:100%"><span style="flex:1;text-align:left">{{ d.f }}</span><span style="font-size:11px;opacity:.7">{{ d.m }}</span></button></sc-for>
+<div style="border-top:2px solid var(--color-text);padding-top:10px;font-size:13px;display:flex;flex-direction:column;gap:4px"><b>Invoice PS-2026-002</b><span>63 pages × $2.00 = $126.00 · Net 30</span><span style="opacity:.7">{{ pInvState }}</span></div>
+</aside>
+</div>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{ dlgBulk }}"><div class="dialog-backdrop" style="z-index:50"><div class="dialog" style="width:min(520px,100%)"><div class="dialog-title">Accept strong speaker matches?</div><div class="dialog-body">These NAME matches will be relabeled. Each one is logged as your decision with its scores. MAYBE, CHECK and NOLOC items stay in the queue.</div>
+<sc-for list="{{ bulkRows }}" as="b" hint-placeholder-count="1"><div style="display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:8px;border-top:1px solid var(--color-divider);padding:6px 0;font-size:13px"><b style="font-family:ui-monospace,Menlo,monospace">{{ b.id }}</b><span>{{ b.line }}</span><span>→ {{ b.to }} ({{ b.v }})</span></div></sc-for>
+<div class="dialog-actions"><button class="btn btn-secondary" onClick="{{ closeDlg }}">Cancel</button><button class="btn btn-primary" onClick="{{ bulkDo }}">Accept {{ bulkN }}</button></div></div></div></sc-if>
+<sc-if value="{{ dlgDelivered }}"><div class="dialog-backdrop" style="z-index:50"><div class="dialog"><div class="dialog-title">Delivered to Kay Reporter</div><div class="dialog-body">docx, pdf and review notes (v{{ buildVersion }}) are in her portal with {{ confirmCount }} items to confirm. Invoice PS-2026-002 is drafted from the final 63 pages.</div><div class="dialog-actions"><button class="btn btn-secondary" onClick="{{ closeDlg }}">Stay here</button><button class="btn btn-primary" onClick="{{ dlgToInv }}">Review invoice →</button></div></div></div></sc-if>
+<sc-if value="{{ hasToast }}"><div style="position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--color-text);color:var(--color-bg);padding:10px 16px;font-size:13px;z-index:60;box-shadow:var(--shadow-lg)">{{ toastText }}</div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;distribution&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;desktop&quot;,&quot;web&quot;,&quot;both&quot;],&quot;default&quot;:&quot;both&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Open decisions&quot;},&quot;pricing&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;hour&quot;,&quot;page&quot;,&quot;seats&quot;,&quot;mixed&quot;],&quot;default&quot;:&quot;mixed&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Open decisions&quot;},&quot;finishing&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;offered&quot;,&quot;not offered&quot;],&quot;default&quot;:&quot;offered&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Open decisions&quot;},&quot;showDecisions&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Open decisions&quot;}}">
+const NAV={Owner:['dashboard','jobs','cases','invoices','team','settings'],Editor:['dashboard','jobs','cases','settings'],Proofer:['dashboard','jobs'],Billing:['dashboard','invoices']};
+const NAVL={dashboard:'Dashboard',jobs:'Jobs',cases:'Cases',invoices:'Invoices & billing',team:'Team & members',settings:'Settings'};
+const USER={Owner:'Owner Name',Editor:'Riley Scopist',Proofer:'Sam Proofer',Billing:'Billing user',Reporter:'Kay Reporter'};
+const TITLE={dashboard:'Dashboard',jobs:'Jobs',newjob:'New job',cases:'Cases',case:'State of Texas v. Jordan Avery Doe',processing:'Processing',workspace:'Doe - Bond Hearing - July 10, 2025',deliver:'Deliver · Doe - Bond Hearing',invoices:'Invoices & billing',team:'Team & members',settings:'Settings'};
+const PARENT={newjob:'jobs',case:'cases',processing:'jobs',workspace:'jobs',deliver:'workspace'};
+const ts=s=>{if(s==null)return 0;const p=String(s).split(':').map(Number);return p.length===3?p[0]*3600+p[1]*60+p[2]:p[0]*60+p[1];};
+const mmss=x=>{x=Math.max(0,x);const m=Math.floor(x/60);const s=x-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1);};
+const hms=x=>{x=Math.max(0,Math.floor(x));return Math.floor(x/3600)+':'+String(Math.floor(x%3600/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0');};
+const dur=x=>{const h=Math.floor(x/3600),m=Math.round(x%3600/60);return h?h+'h '+m+'m':m+' min';};
+const LEN=10452;
+const QN={inaudible:'Inaudibles',gaps:'Skipped speech',speakers:'Speakers',names:'Names',checks:'Checks'};
+const PST=['Upload','Transcription (first pass)','Confirm record start/end','Skipped-speech sweep','Drafting','Line-to-audio alignment','Inaudible recovery','Speaker check'];
+const PCMD=['upload','crp.py transcribe','crp.py findcall → you confirm','crp.py gaps','part files (drafting)','crp.py align','crp.py recover','crp.py speakers'];
+const PSEC=[60,2*LEN,0,1200,1500,600,2400,900];
+const BUILD=['Write .docx from part files','Build index (make_index)','Rewrite .docx with index pages','Checks: 55-char lines, placeholders, stacked labels, 25-line grid','Make PDF (LibreOffice on a temp copy)','Verify PDF page count'];
+const STATES={
+ dashboard:{empty:['No jobs yet','Upload a court or deposition recording. Pro Scripts finds the case call, drafts the record and opens short review queues for anything it is unsure of.','New job','newjob'],loading:['Loading your workspace','Reading jobs from the local engine…'],error:['The processing engine is not responding','Jobs already processed are safe on this PC. Running stages resume from their last checkpoint when the engine restarts.','Restart engine'],input:['1 job needs your input','Smith - Status Hearing: confirm record start (2 candidate case calls found).','Confirm record start','processing']},
+ jobs:{empty:['No jobs match these filters','Clear the stage, client, case or deadline filter, or start a new job.','Clear filters'],loading:['Loading jobs',''],error:['Could not load the job list','The job index file could not be read. Nothing was changed. Try again, or open a job folder directly.','Try again'],input:['2 jobs need you','Smith - Status Hearing needs its record start confirmed. Doe - Bond Hearing has 13 open review items.','Open Smith','processing']},
+ newjob:{empty:['Start with the recording','Drop audio (MP3, WAV, FTR, Zoom multi-channel) to begin. Everything else can be filled while it uploads.'],loading:['Uploading 7-10-2025 docket recording.mp3','Checking format and duration before the first pass starts.'],error:['This file could not be read','The upload finished but the audio header is damaged. Re-export from the recorder or upload the original FTR file.','Choose another file'],input:['Add the names you expect to hear','Attorneys, witnesses and the judge steer recognition and seed the name glossary. Pick the case to pre-fill them.','Pick a case']},
+ cases:{empty:['No cases yet','A case holds the cause number, court, appearances, name glossary and voice prints that every volume reuses.','New case'],loading:['Loading cases',''],error:['Could not load cases','Try again.','Try again'],input:['1 case has unverified names','State of Texas v. Jordan Avery Doe: Okafor is unverified; Lena Park needs reporter confirmation.','Open case','case']},
+ case:{empty:['No volumes in this case yet','Add the first hearing or deposition to this case.','New job','newjob'],loading:['Loading case',''],error:['Could not load this case','The case file may be open in another program.','Try again'],input:['2 names need verification','Okafor (p56:20) is unverified. Lena Park (p31:9) needs reporter confirmation.','Verify names','workspace']},
+ processing:{empty:['Nothing is processing','Jobs appear here while transcription, sweeps, recovery and speaker checks run in the background.'],loading:['Connecting to the engine',''],error:['Transcription stopped at window 23 of 44','The PC went to sleep at 1:32:00 into the audio. Finished windows are cached; resuming continues from window 23, not from the start.','Resume from checkpoint'],input:['Confirm where the record starts','findcall found the case call at 12:36.0. Listen and confirm before the sweep and drafting run.','Confirm record start']},
+ workspace:{empty:['No review items','Every proposal has been decided. Run the build to check the format.','Run build'],loading:['Opening the transcript','Loading 63 pages, line timings and review items…'],error:['Audio file not found','7-10-2025 docket recording.mp3 was moved or renamed. The transcript is safe; locate the audio to restore playback and clips.','Locate audio'],input:['13 review items are waiting','6 inaudibles, 1 skipped-speech find, 4 speaker flags and 2 names need a decision before delivery.','Start with inaudibles']},
+ deliver:{empty:['Nothing to deliver yet','Build the transcript first. Delivery opens when every check and review item is cleared.','Back to workspace','workspace'],loading:['Preparing delivery','Packaging docx, pdf and review notes…'],error:['Sending failed','The reporter\u2019s email bounced. The package is saved; copy the share link instead or fix the address.','Retry send'],input:['Delivery is blocked','Clear the remaining review items and blocking checks, then build.','Back to workspace','workspace']},
+ invoices:{empty:['No invoices yet','Invoices are drafted from the final page count when a job is delivered.'],loading:['Loading invoices',''],error:['Could not load invoices','Try again.','Try again'],input:['1 invoice is ready to send','PS-2026-002 · 63 pages × $2.00 = $126.00 for Kay Reporter.','Review invoice']},
+ team:{empty:['Just you so far','Invite editors and proofers. Claimed-job limits keep work spread out.','Invite member'],loading:['Loading members',''],error:['Could not load members','Try again.','Try again'],input:['1 invitation pending','Accept or resend.','Review']},
+ settings:{empty:['Set up your reporter profile','Name, CSR number, expiration and court print on every certificate.'],loading:['Loading settings',''],error:['Settings could not be saved','Nothing was changed. Check that the settings file is writable.','Try again'],input:['Your CSR expiration is missing','The certificate cannot be built without it.','Add expiration']},
+ portal:{empty:['No transcripts yet','Upload a recording to get a finished, certificate-ready transcript.','Upload audio'],loading:['Loading your transcripts',''],error:['Could not load your transcripts','Try again in a moment.','Try again'],input:['3 questions need your answer','Confirm names and spellings so the transcript can be finalized.','Answer now']}
+};
+const now=()=>{const d=new Date();return '2026-11-16 '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
+
+class Component extends DCLogic {
+ state={ready:!!window.PS_DATA,role:'Owner',screen:'dashboard',vstate:'normal',notifOpen:false,
+  t:756,playing:false,rate:1,clipEnd:null,follow:true,played:{},
+  q:'inaudible',sel:'INA-017',selLine:null,selMarker:null,wsTab:'transcript',mode:'edit',editing:false,editText:'',editSpk:'',
+  audit:[],items:[],stream:[],recStart:756,recEnd:5238,
+  build:{running:false,step:-1,done:false,ok:false,version:3,stale:true},
+  delivered:false,notes:'',confirms:[],answers:{a0:'',a0t:'',a1:'',a2:''},answered:false,invStatus:'draft',
+  proc:null,dialog:null,toast:null,jobSel:{},comments:[],commentText:'',caseTab:'glossary',invTab:'invoices',teamTab:'members',setTab:'profile',
+  perf:7,pjob:false,notifs:[],skipShown:{}};
+ componentDidMount(){
+  if(window.PS_DATA)this.init();else{this._r=()=>this.init();window.addEventListener('ps-data',this._r);}
+  this._key=e=>this.onKey(e);window.addEventListener('keydown',this._key);
+  this._iv=setInterval(()=>this.tick(),100);
+ }
+ componentWillUnmount(){clearInterval(this._iv);window.removeEventListener('keydown',this._key);if(this._r)window.removeEventListener('ps-data',this._r);}
+ get D(){return window.PS_DATA;}
+ init(){
+  const D=this.D,B=D.B,R=B.review_items;
+  let s=[];[5,6,7].forEach(p=>D.PAGES[p].forEach((t,i)=>s.push({t,k:'p'+p+':'+(i+1),items:[]})));
+  while(s.length&&s[s.length-1].t==='')s.pop();
+  const f=k=>s.find(e=>e.k===k);
+  B.lines.forEach(l=>{const e=f(l.page_line);if(e){e.lid=l.id;e.s=ts(l.start);e.e=ts(l.end);e.spk=l.speaker;e.code=l.code;e.conf=l.conf;}});
+  ['p5:21','p5:22','p5:23'].forEach((k,i)=>{const e=f(k);e.prop='GAP-03';e.s=[782.4,786.0,789.5][i];});
+  const it=[];
+  R.inaudible.forEach(x=>it.push({...x,q:'inaudible',t0:ts(x.clip[0]),t1:ts(x.clip[1]),decided:x.status!=='pending'}));
+  R.gaps.forEach(x=>it.push({...x,q:'gaps',page_line:x.id==='GAP-03'?'p5:21':null,line:x.found,t0:ts(x.span[0]),t1:ts(x.span[1]),decided:x.status!=='pending'}));
+  R.speakers.forEach(x=>it.push({...x,q:'speakers',t0:ts(x.clip[0]),t1:ts(x.clip[1]),decided:x.status!=='pending'}));
+  B.case.name_glossary.forEach(g=>g.occurrences.forEach((o,i)=>it.push({id:'NAME-'+g.name.split(' ').pop().toUpperCase()+'-'+(i+1),q:'names',name:g.name,role:g.role,confusable_with:g.confusable_with,page_line:o.page_line,time:o.time,t0:ts(o.time)-2,t1:ts(o.time)+3,decodes:o.decodes,verified:o.verified,line:'Spoken name: '+g.name,status:o.verified==='verified'?'verified':o.verified,decided:o.verified==='verified',decided_by:o.verified==='verified'?'(before this session)':null})));
+  R.checks.forEach((c,i)=>it.push({...c,id:'CHK-'+(i+1),q:'checks',line:c.message,status:c.blocking?'pending':'allowed placeholder',decided:!c.blocking,t0:null}));
+  it.forEach(x=>{const e=x.page_line&&f(x.page_line);if(e)e.items.push(x.id);});
+  this.setState({ready:true,stream:this.timeStream(s),items:it,notes:D.NOTES,confirms:B.reporter_confirmations.map(c=>({...c})),
+   notifs:[{t:'Smith - Status Hearing needs input',sub:'Confirm record start: 2 candidate case calls found',go:'processing',dot:'acc'},{t:'Doe - Pretrial is 62% transcribed',sub:'Transcription · ETA 38 min',go:'processing',dot:'ink'},{t:'Doe - Bond Hearing: review queues open',sub:'13 items waiting · due Nov 20',go:'workspace',dot:'acc'}]});
+ }
+ timeStream(s){
+  const a=s.map((e,i)=>e.s!=null?i:-1).filter(i=>i>=0);
+  s.forEach((e,i)=>{if(e.s!=null)return;const p=a.filter(x=>x<i).pop(),n=a.find(x=>x>i);
+   if(p==null)e.s=s[n].s-(n-i)*3;else if(n==null)e.s=s[p].s+(i-p)*3;else e.s=s[p].s+(s[n].s-s[p].s)*(i-p)/(n-p);});
+  return s;
+ }
+ who(){return USER[this.state.role];}
+ toast(t){this.setState({toast:t});clearTimeout(this._tt);this._tt=setTimeout(()=>this.setState({toast:null}),3200);}
+ go(screen){this.setState({screen,notifOpen:false,vstate:'normal'});}
+ notify(n){this.setState(s=>({notifs:[n,...s.notifs]}));}
+ tick(){
+  const s=this.state;
+  if(s.playing){let t=s.t+0.1*s.rate;let up={t};if(s.clipEnd!=null&&t>=s.clipEnd){up={t:s.clipEnd,playing:false,clipEnd:null};}if(t>=LEN)up={t:LEN,playing:false};this.setState(up,()=>this.followScroll());}
+  if(s.proc&&!s.proc.paused&&!s.proc.needs&&!s.proc.done&&!s.proc.error)this.procTick();
+  if(s.build.running&&(this._bt=(this._bt||0)+1)%6===0)this.buildTick();
+ }
+ curKey(){const s=this.state.stream;let k=null;for(const e of s){if(e.s<=this.state.t)k=e.k;else break;}return k;}
+ followScroll(){
+  if(!this.state.follow||this.state.screen!=='workspace')return;const k=this.curKey();if(k===this._lastK)return;this._lastK=k;
+  const c=document.querySelector('[data-pages]');const el=c&&c.querySelector('[data-ln="'+k+'"]');
+  if(c&&el){const top=el.getBoundingClientRect().top-c.getBoundingClientRect().top;if(top<60||top>c.clientHeight-80)c.scrollTop+=top-c.clientHeight/3;}
+ }
+ seek(t,end){this.setState({t:Math.max(0,Math.min(LEN,t)),clipEnd:end==null?null:end});}
+ playClip(it){this.setState(s=>({t:it.t0,clipEnd:it.t1,playing:true,played:{...s.played,[it.id]:true}}));}
+ onKey(e){
+  const tg=e.target&&e.target.tagName;if(tg==='INPUT'||tg==='TEXTAREA'||tg==='SELECT')return;
+  if(this.state.screen!=='workspace')return;
+  const k=e.key;
+  if(k===' '||k==='F4'){e.preventDefault();this.setState(s=>({playing:!s.playing,clipEnd:null}));}
+  else if(k==='ArrowLeft'||k==='F3'){e.preventDefault();this.seek(this.state.t-2);}
+  else if(k==='ArrowRight'||k==='F5'){e.preventDefault();this.seek(this.state.t+5);}
+  else if(k==='j'||k==='k'){const l=this.queueList();const i=l.findIndex(x=>x.id===this.state.sel);const n=l[Math.max(0,Math.min(l.length-1,i+(k==='j'?1:-1)))];if(n)this.select(n.id);}
+  else if(k==='p'){const it=this.item();if(it&&it.t0!=null)this.playClip(it);}
+  else if(k==='a'||k==='r'||k==='e'){const acts=this.actions(this.item());const a=acts.find(x=>x.kbd===k.toUpperCase());if(a&&!a.disabled)a.go();}
+ }
+ item(id){id=id||this.state.sel;return this.state.items.find(x=>x.id===id);}
+ queueList(){return this.state.items.filter(x=>x.q===this.state.q);}
+ select(id){const it=this.item(id);this.setState({sel:id,q:it.q,selLine:null,selMarker:null,editing:false,wsTab:'transcript'});if(it.t0!=null)this.setState({t:it.t0});
+  setTimeout(()=>{const e=this.state.stream.find(x=>x.items.includes(id));const c=document.querySelector('[data-pages]');const el=e&&c&&c.querySelector('[data-ln="'+e.k+'"]');const ex=!el&&c&&c.querySelector('[data-ex="'+id+'"]');const t=el||ex;if(t)c.scrollTop+=t.getBoundingClientRect().top-c.getBoundingClientRect().top-c.clientHeight/3;},30);}
+ /* ---- transcript model ---- */
+ paginate(){
+  const s=this.state.stream;const pages=[];const MAXP=Math.max(3,Math.ceil(s.length/25));
+  for(let p=0;p<MAXP;p++){const rows=[];for(let l=0;l<25;l++){const e=s[p*25+l];rows.push(e||{t:'',k:'pad'+p+l,items:[],pad:true});}pages.push({n:5+p,rows});}
+  return pages;
+ }
+ locOf(id){const s=this.state.stream;const i=s.findIndex(e=>e.items.includes(id));return i<0?null:'p'+(5+Math.floor(i/25))+':'+(i%25+1);}
+ editTurn(entryIdx,fn){
+  const D=this.D;const s=this.state.stream.slice();const turns=D.parsePage(s.map(e=>e.t));
+  const t=turns.find(x=>x.from<=entryIdx&&entryIdx<=x.to);if(!t)return s;
+  fn(t);const lines=D.formatTurn(t);const old=s.slice(t.from,t.to+1);
+  const meta={...old[0]};const items=[].concat(...old.map(o=>o.items));
+  const ne=lines.map((l,i)=>({...(i===0?meta:{s:old[Math.min(i,old.length-1)].s}),t:l,k:old[i]?old[i].k:old[0].k+'+'+i,items:i===0?items:[],prop:old[0].prop}));
+  s.splice(t.from,t.to-t.from+1,...ne);return s;
+ }
+ turnAt(idx){return this.D.parsePage(this.state.stream.map(e=>e.t)).find(x=>x.from<=idx&&idx<=x.to);}
+ log(id,action,before,after,evidence){this.setState(s=>({audit:[{ts:now(),who:this.who(),id,action,before,after,evidence},...s.audit],build:{...s.build,stale:true}}));}
+ decide(id,action,after,opts){
+  opts=opts||{};const it=this.item(id);const S=this.state;let stream=S.stream;const idx=stream.findIndex(e=>e.items.includes(id));
+  let before=it.line;
+  if(idx>=0){
+   if(it.q==='inaudible'&&after&&action!=='kept (inaudible)')stream=this.editTurn(idx,t=>{t.text=after;});
+   if(it.q==='speakers'&&opts.label)stream=this.editTurn(idx,t=>{t.label=opts.label;});
+   if(it.q==='gaps'){if(action==='rejected')stream=stream.filter(e=>e.prop!==id);else stream=stream.map(e=>e.prop===id?{...e,prop:null}:e);}
+  }
+  const ev=it.q==='inaudible'?it.agreement:it.q==='speakers'?(it.scores||[]).map(x=>x[0]+' '+x[1].toFixed(2)).join(', '):it.q==='names'?(it.decodes||[]).join(' / '):it.q==='gaps'?'span '+it.span.join('–'):it.message;
+  const items=S.items.map(x=>x.id===id?{...x,decided:true,status:action,after:after,decided_by:this.who(),decided_at:now()}:x);
+  let confirms=S.confirms;if(opts.confirm)confirms=[...confirms,{question:opts.confirm,status:'open',added:true}];
+  this.setState({items,stream,confirms,editing:false});this.log(id,action,before,after||opts.label||'',ev);
+  if(!opts.stay){const nx=items.find(x=>x.q===it.q&&!x.decided);if(nx)setTimeout(()=>this.select(nx.id),10);}
+ }
+ reopen(id){const it=this.item(id);this.setState(s=>({items:s.items.map(x=>x.id===id?{...x,decided:false,status:'pending',decided_by:null,decided_at:null}:x)}));this.log(id,'reopened',it.status,'pending','');}
+ actions(it){
+  if(!it||it.decided)return[];const heard=!!this.state.played[it.id];const need=it.q!=='checks'&&it.q!=='gaps';const dis=need&&!heard;
+  const A=(label,kbd,go,primary,ignoreLock)=>({label,kbd,go,primary,disabled:ignoreLock?false:dis,cls:primary?'btn btn-primary':'btn btn-secondary'});
+  const ed=(txt,spk)=>()=>this.setState({editing:true,editText:txt||'',editSpk:spk||''});
+  if(it.q==='inaudible'){
+   if(it.proposed){const conf=it.id==='INA-055';return[A(conf?'Accept & ask reporter to confirm':'Accept fill','A',()=>this.decide(it.id,'accepted',it.proposed,conf?{confirm:'Company name on p41:19: written as "Harlan Foods" (decodes: Harlan ×2, Harland, Harlin). Correct?'}:{}),true),A('Edit','E',ed(it.proposed)),A('Keep (inaudible)','R',()=>this.decide(it.id,'kept (inaudible)',it.line))];}
+   return[A('Keep (inaudible)','A',()=>this.decide(it.id,'kept (inaudible)',it.line),true),A('Type what I hear','E',ed(it.line))];
+  }
+  if(it.q==='gaps')return[A('Insert at '+(this.locOf(it.id)||'p5:21'),'A',()=>this.decide(it.id,'accepted',it.found),true),A('Edit','E',ed(it.found)),A('Reject','R',()=>this.decide(it.id,'rejected',''))];
+  if(it.q==='speakers'){
+   if(it.kind==='CHECK')return[A('Relabel as A. (Lena Park)','A',()=>this.decide(it.id,'relabeled',"A.   "+it.line.replace(/^Q\.\s+/,''),{label:'A'}),true),A('Keep Q. (MR. GRANT)','R',()=>this.decide(it.id,'kept as labeled',it.line)),A('Choose speaker…','E',ed('',''))];
+   if(it.kind==='NOLOC')return[A('Keep UNIDENTIFIED SPEAKER','A',()=>this.decide(it.id,'kept UNIDENTIFIED',it.current),true),A('Choose speaker…','E',ed('',''))];
+   return[A('Relabel → '+it.suggested,'A',()=>this.decide(it.id,'relabeled',it.suggested,{label:it.suggested}),true),A('Keep UNIDENTIFIED','R',()=>this.decide(it.id,'kept UNIDENTIFIED',it.current)),A('Choose speaker…','E',ed('',''))];
+  }
+  if(it.q==='names'){
+   const v=A('Mark verified: '+it.name,'A',()=>this.decide(it.id,'verified',it.name),it.verified==='unverified');
+   const r=A('Send to reporter to confirm','R',()=>this.decide(it.id,'sent to reporter',it.name,{confirm:it.verified==='unverified'?'Co-defendant\u2019s name on p56:20: written as "Okafor" (decodes: Okafor ×2, Oka for, O\u2019Kafer). Correct?':null}),it.verified!=='unverified');
+   return it.verified==='unverified'?[v,r,A('Edit spelling','E',ed(it.name))]:[r,v,A('Edit spelling','E',ed(it.name))];
+  }
+  if(it.q==='checks')return[A('Merge the two THE COURT turns','A',()=>this.decide(it.id,'fixed: turns merged','THE COURT:  (merged turn)'),true)];
+  return[];
+ }
+ /* ---- processing sim ---- */
+ startProc(){this.setState({proc:{i:1,prog:0,paused:false,needs:false,done:false,error:false,log:['[09:02] upload: 7-10-2025 docket recording.mp3 · 2:54:12 · 1 channel · stored on this PC'],win:0}},()=>this.go('processing'));}
+ procTick(){
+  const p={...this.state.proc};const step=p.i===1?0.012:0.05;p.prog=Math.min(1,p.prog+step);
+  if(p.i===1){const w=Math.floor(p.prog*44);if(w>p.win){p.win=w;p.log=[...p.log,'transcribe: window '+w+'/44 ('+hms((w-1)*240)+'–'+hms(Math.min(LEN,w*240+18))+') cached'];}}
+  if(p.prog>=1){p.log=[...p.log,PCMD[p.i]+': done'];p.i++;p.prog=0;
+   if(p.i===2){p.needs=true;p.log=[...p.log,'findcall: case call at 12:36.0 ("This next matter … 99001-A"); recess at 87:18.0. Waiting for you.'];this.notify({t:'Needs input: confirm record start',sub:'Doe - Bond Hearing · findcall found the case call at 12:36.0',go:'processing',dot:'acc'});}
+   if(p.i>=PST.length){p.done=true;p.log=[...p.log,'Review queues open: 6 inaudibles · 1 skipped speech · 4 speakers · 2 names · 1 blocking check'];this.notify({t:'Doe - Bond Hearing is ready for review',sub:'13 review items · 1 blocking check',go:'workspace',dot:'acc'});}}
+  this.setState({proc:p});
+ }
+ procEta(p){let r=0;for(let i=p.i;i<PST.length;i++)r+=PSEC[i]*(i===p.i?1-p.prog:1);return r;}
+ /* ---- build ---- */
+ runBuild(){this._bt=0;this.setState(s=>({build:{...s.build,running:true,step:0,done:false,ok:false}}));}
+ buildTick(){const b={...this.state.build};const blocking=this.state.items.filter(x=>x.q==='checks'&&!x.decided).length;
+  if(b.step===3&&blocking){this.setState({build:{...b,running:false,done:true,ok:false}});this.log('build','build failed','',blocking+' blocking problem','finish_volume checks');return;}
+  b.step++;if(b.step>=BUILD.length){const v=b.version+1;this.setState({build:{running:false,step:BUILD.length,done:true,ok:true,version:v,stale:false}});this.setState(s=>({audit:[{ts:now(),who:this.who(),id:'build',action:'built v'+v,before:'',after:'63 pages · PDF verified',evidence:'crp.py build'},...s.audit]}));this.notify({t:'Build v'+v+' passed',sub:'63 pages · PDF page count verified',go:'deliver',dot:'ink'});return;}
+  this.setState({build:b});}
+ gate(){
+  const S=this.state;const pend=q=>S.items.filter(x=>x.q===q&&!x.decided).length;
+  return[
+   {l:'Record starts at the Court\u2019s case call',s:'12:36.0 · "This next matter this afternoon is Number 99001-A…" · confirmed by Riley Scopist',ok:true},
+   {l:'Every (inaudible) re-listened',s:pend('inaudible')?pend('inaudible')+' still pending':'all decided after listening',ok:!pend('inaudible')},
+   {l:'Skipped speech reviewed (word for word)',s:pend('gaps')?pend('gaps')+' pending':'done',ok:!pend('gaps')},
+   {l:'Speaker labels voice-checked',s:pend('speakers')?pend('speakers')+' flags pending':'done',ok:!pend('speakers')},
+   {l:'Names verified at the audio or sent to reporter',s:pend('names')?pend('names')+' pending':'done',ok:!pend('names')},
+   {l:'No blocking format problems',s:pend('checks')?pend('checks')+' blocking':'0 blocking · 2 allowed placeholders',ok:!pend('checks')},
+   {l:'Built from the current version',s:S.build.done&&S.build.ok&&!S.build.stale?'v'+S.build.version+' · 63 pages · PDF verified':'run Build after your last change',ok:S.build.done&&S.build.ok&&!S.build.stale}];
+ }
+ deliver(){this.setState(s=>({delivered:true,confirms:s.confirms.map(c=>({...c}))}));this.log('deliver','delivered v'+this.state.build.version,'','to kay.reporter@example.com','docx + pdf + review notes');this.notify({t:'Delivered to Kay Reporter',sub:'v'+this.state.build.version+' · invoice PS-2026-002 drafted',go:'invoices',dot:'ink'});this.setState({dialog:'delivered'});}
+ renderVals(){
+  const S=this.state,p=this.props;const ready=S.ready&&!!this.D;
+  const rep=S.role==='Reporter';const show=p.showDecisions??true;const dist=p.distribution??'both';const price=p.pricing??'mixed';const fin=p.finishing??'offered';
+  const V={notReady:!ready,appShell:ready&&!rep,portalShell:ready&&rep,showDecisions:show,role:S.role,user:USER[S.role],initials:USER[S.role].split(' ').map(x=>x[0]).join('').slice(0,2)};
+  V.roles=['Owner','Editor','Proofer','Billing','Reporter'].map(r=>({label:r,bg:S.role===r?'var(--color-accent)':'transparent',bd:S.role===r?'var(--color-accent)':'rgba(255,255,255,.35)',pick:()=>this.setState({role:r,screen:r==='Reporter'?'portal':(NAV[r].includes(S.screen)||['workspace','processing','case','newjob','deliver'].includes(S.screen)?S.screen:'dashboard'),mode:r==='Proofer'?'proof':'edit',notifOpen:false})}));
+  V.vstates=[['normal','Normal'],['empty','Empty'],['loading','Loading'],['error','Error'],['input','Needs input']].map(([k,l])=>({label:l,bg:S.vstate===k?'var(--color-accent)':'transparent',bd:S.vstate===k?'var(--color-accent)':'rgba(255,255,255,.35)',pick:()=>this.setState({vstate:k})}));
+  V.restart=()=>{this.setState({role:'Owner',vstate:'normal',proc:null,delivered:false,answered:false,invStatus:'draft',build:{running:false,step:-1,done:false,ok:false,version:3,stale:true},audit:[],played:{},sel:'INA-017',q:'inaudible',dialog:null});this.init();this.go('newjob');};
+  if(!ready)return V;
+  const D=this.D,B=D.B;const sc=S.screen;
+  const pendQ=q=>S.items.filter(x=>x.q===q&&!x.decided).length;const openTotal=['inaudible','gaps','speakers','names','checks'].reduce((a,q)=>a+pendQ(q),0);
+  V.navItems=(NAV[S.role]||[]).map(k=>{const on=sc===k||PARENT[sc]===k||(k==='jobs'&&['workspace','processing','newjob','deliver'].includes(sc));const badge=k==='jobs'?String(openTotal):k==='invoices'?'1':'';return{label:NAVL[k],go:()=>this.go(k),bg:on?'var(--color-surface)':'transparent',fw:on?800:400,dot:on?'var(--color-accent)':'transparent',hasBadge:!!badge&&badge!=='0',badge,badgeBg:k==='jobs'?'var(--color-accent)':'var(--color-neutral-300)',badgeFg:k==='jobs'?'var(--color-bg)':'var(--color-text)'};});
+  const running=S.proc&&!S.proc.done&&!S.proc.needs&&!S.proc.paused;
+  V.engineDot=S.proc&&S.proc.needs?'var(--color-accent)':'var(--color-text)';V.engineAnim=running?'psPulse 1.2s infinite':'none';
+  V.engineLabel=dist==='web'?'Pro Scripts server':'Local engine · this PC';
+  V.engineSub=(running?'Running: '+PST[S.proc.i]:'1 running: Doe - Pretrial (62%)')+(dist==='both'?' · hosted processing off (opt-in per job)':dist==='web'?' · audio stored on the server':' · audio never leaves this PC');
+  V.distLabel={desktop:'desktop only',web:'hosted web only',both:'desktop + web'}[dist];
+  V.priceLabel={hour:'per audio hour',page:'per page',seats:'per seat',mixed:'mix (seat + audio hours)'}[price];
+  V.priceDash={hour:'Usage this month: 2.90 audio hrs · credit balance shown here (AutoScript parity: $15.00/hr reference)',page:'Usage this month: 63 finished pages billed by Pro Scripts',seats:'Plan: 4 seats · 3 used · renews Dec 1',mixed:'Plan: 4 seats + 2.90 audio hrs this month · credit balance'}[price];
+  V.title=TITLE[sc]||'';V.hasCrumb=!!PARENT[sc];V.crumb=PARENT[sc]?(TITLE[PARENT[sc]]||'').replace('Doe - Bond Hearing - July 10, 2025','Workspace'):'';V.crumbGo=()=>this.go(PARENT[sc]);
+  V.canCreate=S.role==='Owner'||S.role==='Editor';V.goNew=()=>this.go('newjob');
+  V.notifOpen=S.notifOpen;V.toggleNotif=()=>this.setState({notifOpen:!S.notifOpen});V.notifCount=S.notifs.length;V.hasNotif=S.notifs.length>0;
+  V.notifs=S.notifs.map(n=>({...n,dot:n.dot==='acc'?'var(--color-accent)':'var(--color-text)',go:()=>this.go(n.go)}));
+  /* states */
+  const st=STATES[sc]&&STATES[sc][S.vstate];const panel=S.vstate==='empty'||S.vstate==='loading'||S.vstate==='error';
+  V.showPanel=panel&&!!st;V.isLoading=S.vstate==='loading';V.panelKicker={empty:'Empty state',loading:'Loading',error:'Something went wrong'}[S.vstate]||'';V.panelKickerColor=S.vstate==='error'?'var(--color-accent-700)':'var(--color-neutral-700)';
+  V.panelTitle=st?st[0]:'';V.panelBody=st?st[1]:'';V.panelAction=st&&st[2]||'';V.hasPanelAction=!!(st&&st[2]);V.panelGo=()=>{const tgt=st&&st[3];this.setState({vstate:'normal'});if(tgt)this.go(tgt);};
+  V.showInputBanner=S.vstate==='input'&&!!st;V.inputTitle=st?st[0]:'';V.inputBody=st?st[1]:'';V.inputAction=st&&st[2]||'Open';
+  const scr=k=>sc===k&&!panel;
+  ['dashboard','jobs','newjob','cases','case','processing','workspace','deliver','invoices','team','settings'].forEach(k=>V['is'+{dashboard:'Dash',jobs:'Jobs',newjob:'New',cases:'Cases',case:'Case',processing:'Proc',workspace:'Ws',deliver:'Deliver',invoices:'Inv',team:'Team',settings:'Settings'}[k]]=scr(k));
+  const wsx=sc==='workspace'&&!panel;V.railW=wsx&&!S.railOpen?'0px':'220px';V.railToggleShow=wsx;V.railToggleLabel=S.railOpen?'Hide menu':'Menu';V.railToggle=()=>this.setState({railOpen:!S.railOpen});V.searchDisp=wsx?'none':'flex';
+  V.contentOverflow=sc==='workspace'&&!panel?'hidden':'auto';
+  /* dashboard */
+  V.goInput=()=>{if(!S.proc)this.setState({proc:{i:2,prog:0,needs:true,paused:false,done:false,error:false,win:44,log:['transcribe: 44/44 windows done','findcall: case call at 12:36.0; recess at 87:18.0. Waiting for you.']}});this.go('processing');};
+  V.goProcPretrial=()=>{if(!S.proc)this.setState({proc:{i:1,prog:0.62,paused:false,needs:false,done:false,error:false,win:27,log:['[resumed] transcribe: continuing from window 27/44 (checkpoint)']}});this.go('processing');};
+  V.goWs=()=>this.go(S.build.ok&&!S.build.stale?'deliver':'workspace');V.goInvoices=()=>this.go('invoices');
+  V.dNeeds=S.proc&&S.proc.needs?'2':'1';V.dReady=this.gate().every(g=>g.ok)&&!S.delivered?'1':'0';V.dReadySub=V.dReady==='1'?'Doe - Bond Hearing · v'+S.build.version+' built':'Doe - Bond Hearing: '+openTotal+' open items before delivery';
+  V.wsJobTitle='Doe - Bond Hearing';
+  const mx=6;V.queueBars=['inaudible','speakers','names','gaps','checks'].map(q=>({label:QN[q],n:pendQ(q),pct:(pendQ(q)/mx*100)+'%',color:pendQ(q)?'var(--color-accent)':'var(--color-neutral-400)',go:()=>{this.setState({q,sel:(S.items.find(x=>x.q===q&&!x.decided)||S.items.find(x=>x.q===q)).id});this.go('workspace');}}));
+  V.calHead=['MON','TUE','WED','THU','FRI','SAT','SUN'];
+  const dls={20:'Doe - Bond Hearing',24:'Smith - Status Hearing'};V.cal=[];for(let i=0;i<35;i++){const d=i-5+1;const inM=d>=1&&d<=30;V.cal.push({d:inM?d:'',has:!!dls[d],job:dls[d]||'',bg:d===16?'var(--color-accent-100)':'transparent',fw:d===16?800:400,op:inM?1:.3});}
+  V.perf7=()=>this.setState({perf:7});V.perf30=()=>this.setState({perf:30});V.perf7bg=S.perf===7?'var(--color-accent)':'transparent';V.perf7fg=S.perf===7?'var(--color-bg)':'inherit';V.perf30bg=S.perf===30?'var(--color-accent)':'transparent';V.perf30fg=S.perf===30?'var(--color-bg)':'inherit';
+  V.perfBars=Array.from({length:S.perf},(_,i)=>({h:(12+((i*37)%5)*14)+'%'}));
+  V.activity=[...S.audit.slice(0,3).map(a=>({at:a.ts.slice(11),t:a.who+' · '+a.id+' '+a.action})),{at:'Nov 15 20:41',t:'Riley Scopist accepted INA-031 (4 of 4 decodes)'},{at:'Nov 15 09:02',t:'Doe - Bond Hearing uploaded'}].slice(0,5);
+  V.draftAmt=S.invStatus==='draft'?'$126.00':'$0.00';
+  /* jobs */
+  const sel=S.jobSel;const tog=k=>()=>this.setState({jobSel:{...sel,[k]:!sel[k]}});
+  const bondStage=S.delivered?(S.answered?'Final · confirmations returned':'Delivered'):S.build.ok&&!S.build.stale?'Ready to deliver':'Review queues open';
+  V.jobRows=[
+   {k:'bond',title:B.job.title,client:B.job.client,case:B.case.cause,stage:bondStage,items:'I'+pendQ('inaudible')+' G'+pendQ('gaps')+' S'+pendQ('speakers')+' N'+pendQ('names')+' C'+pendQ('checks'),pages:'63',duration:B.job.audio.duration,due:'Nov 20, 2026',assignee:B.job.assignee,created:'Nov 15, 2026',open:()=>this.go('workspace'),acc:openTotal>0},
+   {k:'pre',title:D.X.otherJobs[0].title,client:'—',case:'99001-A',stage:'Processing · transcription',items:'—',pages:'—',duration:'—',due:'—',assignee:'—',created:'—',open:V.goProcPretrial,prog:'62%',eta:'62% · ETA 38 min'},
+   {k:'smith',title:D.X.otherJobs[1].title,client:'—',case:'—',stage:'Needs input',items:'—',pages:'—',duration:'—',due:'Nov 24, 2026',assignee:'—',created:'—',open:V.goInput,acc:true}
+  ].map(j=>({...j,sel:!!sel[j.k],toggle:tog(j.k),bg:sel[j.k]?'var(--color-accent-100)':'transparent',hasProg:!!j.prog,rush:false,stBg:j.stage==='Needs input'?'var(--color-accent)':j.acc?'transparent':'var(--color-neutral-200)',stFg:j.stage==='Needs input'?'var(--color-bg)':j.acc?'var(--color-accent-800)':'var(--color-text)',stBd:j.acc||j.stage==='Needs input'?'var(--color-accent)':'transparent'}));
+  const nSel=Object.values(sel).filter(Boolean).length;V.hasJobSel=nSel>0;V.jobSelCount=nSel;
+  Object.assign(V,this.vals2(V,{dist,price,fin,pendQ,openTotal}));
+  return V;
+ }
+ vals2(V0,c){
+  const S=this.state,D=this.D,B=D.B,V={};const {pendQ,openTotal}=c;
+  const proof=S.mode==='proof'||S.role==='Proofer';
+  V.isEditMode=!proof;V.isProofMode=proof;
+  V.modeEdit=()=>{if(S.role!=='Proofer')this.setState({mode:'edit'});};V.modeProof=()=>this.setState({mode:'proof'});
+  V.modeEditBg=!proof?'var(--color-accent)':'transparent';V.modeEditFg=!proof?'var(--color-bg)':'inherit';V.modeProofBg=proof?'var(--color-accent)':'transparent';V.modeProofFg=proof?'var(--color-bg)':'inherit';
+  const gate=this.gate();const gateOk=gate.every(g=>g.ok);
+  V.cantBuild=S.build.running||S.role==='Proofer'||S.role==='Billing';V.buildLabel=S.build.running?'Building… '+(S.build.step+1)+'/6':'Build';
+  V.doBuild=()=>{this.setState({wsTab:'checks'});this.runBuild();};
+  V.cantDeliver=!gateOk||S.role==='Proofer';V.goDeliver=()=>this.go('deliver');
+  /* stages */
+  const ina=pendQ('inaudible'),spk=pendQ('speakers'),blk=pendQ('checks');
+  const stg=B.stages.map(x=>({...x}));
+  stg[6].status=ina?'in review':'done';stg[6].detail=ina?ina+' pending':'all decided';
+  stg[7].status=spk?'in review':'done';
+  stg[8].status=S.build.running?'running':blk?'blocked':S.build.ok&&!S.build.stale?'done':'ready';
+  if(S.delivered){stg[10].status='done';stg[11].status=S.invStatus==='paid'?'done':S.invStatus==='sent'?'in progress':'draft';}
+  V.stageCells=stg.map((x,i)=>{const s=x.status;const acc=s==='in review'||s==='blocked';return{n:i+1,stage:x.stage,status:s,detail:x.detail||'',bg:s==='blocked'?'var(--color-accent)':s==='done'?'transparent':s==='in review'?'var(--color-accent-100)':s==='running'?'var(--color-neutral-200)':'transparent',fg:s==='blocked'?'var(--color-bg)':acc?'var(--color-accent-800)':s==='not started'?'var(--color-neutral-600)':'var(--color-text)',go:()=>{if(i<=7)this.go('processing');else if(i===8)this.setState({wsTab:'checks'});else if(i===10)this.go('deliver');else if(i===11)this.go('invoices');}};});
+  /* tabs */
+  const tabs=[['transcript','Transcript',openTotal],['index','Index builder',0],['front','Front matter & certificate',2],['checks','Checks & delivery gate',gate.filter(g=>!g.ok).length],['audit','Audit log',S.audit.length]];
+  V.wsTabs=tabs.map(([k,l,n])=>({label:l,go:()=>this.setState({wsTab:k}),fw:S.wsTab===k?800:400,sh:S.wsTab===k?'inset 0 -3px 0 var(--color-accent)':'none',hasN:n>0,n,nBg:k==='audit'||k==='front'?'var(--color-neutral-300)':'var(--color-accent)',nFg:k==='audit'||k==='front'?'var(--color-text)':'var(--color-bg)'}));
+  ['transcript','index','front','checks','audit'].forEach(k=>V['tab'+k[0].toUpperCase()+k.slice(1)]=S.wsTab===k);
+  /* queues */
+  const cur=this.item();
+  V.queues=['inaudible','gaps','speakers','names','checks'].map(q=>{const all=S.items.filter(x=>x.q===q);const n=pendQ(q);const open=S.q===q;return{label:QN[q],n,total:all.length,done:all.length-n,open,isSpk:q==='speakers',bg:open?'var(--color-surface)':'transparent',nBg:n?'var(--color-accent)':'var(--color-neutral-300)',nFg:n?'var(--color-bg)':'var(--color-text)',
+   go:()=>{const f=all.find(x=>!x.decided)||all[0];this.setState({q});if(f)this.select(f.id);},
+   items:all.map(x=>({id:x.id,loc:this.locOf(x.id)||x.page_line||(x.span?x.span[0]:''),hasKind:!!x.kind,kind:x.kind||'',status:x.decided?'✓ '+x.status:'pending',snip:x.q==='names'?x.name+' · '+x.verified:x.q==='gaps'?x.found:x.q==='checks'?x.message:x.line,bg:cur&&cur.id===x.id?'var(--color-accent-100)':'transparent',dot:x.decided?'transparent':'var(--color-accent)',dotBd:x.decided?'var(--color-text)':'var(--color-accent)',go:()=>this.select(x.id)}))};});
+  const strong=S.items.filter(x=>x.q==='speakers'&&x.kind==='NAME'&&!x.decided);V.bulkN=strong.length;V.noBulk=!strong.length;V.bulkOpen=()=>this.setState({dialog:'bulk'});
+  /* pages */
+  const ck=this.curKey();const proofSel=S.selLine;
+  V.pages=this.paginate().map((pg,pi)=>({n:pg.n,note:pi===0?'body begins · P-R-O-C-E-E-D-I-N-G-S':'',rows:pg.rows.map((r,li)=>{const idx=pi*25+li;const isSel=S.selLine===idx;const play=r.k===ck&&(S.playing||S.t>0);
+   const tags=(r.items||[]).map(id=>{const it=S.items.find(x=>x.id===id);const on=cur&&cur.id===id;return{id,go:e=>{e.stopPropagation();this.select(id);},bg:it&&it.decided?'transparent':on?'var(--color-accent)':'var(--color-accent-100)',fg:it&&it.decided?'var(--color-text)':on?'var(--color-bg)':'var(--color-accent-800)',bd:it&&it.decided?'var(--color-text)':'var(--color-accent)'};});
+   if(r.prop)tags.push({id:'PROPOSED',go:e=>{e.stopPropagation();this.select(r.prop);},bg:'transparent',fg:'var(--color-accent-800)',bd:'var(--color-accent-700)'});
+   const commented=S.comments.some(cm=>cm.idx===idx);
+   return{k:r.k,n:li+1,t:r.t,tags,markStart:r.k==='p5:5',col:r.prop?'var(--color-accent-700)':r.pad?'var(--color-neutral-500)':'var(--color-text)',dec:r.prop?'underline dashed':'none',
+    bg:isSel?'var(--color-neutral-300)':play?'var(--color-accent-200)':commented?'var(--color-accent-100)':'transparent',
+    click:()=>{if(r.pad)return;const t=this.turnAt(idx);this.setState({selLine:idx,selMarker:null,editing:false,t:r.s!=null?r.s:S.t,editText:t?t.text:r.t,editSpk:t&&t.label||''});},
+    dbl:()=>{}};})}));
+  V.selStart=()=>this.setState({selMarker:'start',selLine:null});V.selEnd=()=>this.setState({selMarker:'end',selLine:null});
+  V.recStartLabel=mmss(S.recStart);V.recEndLabel=mmss(S.recEnd);
+  /* excerpts */
+  const exItems=S.items.filter(x=>x.page_line&&!this.locOf(x.id)&&!(x.q==='gaps'));
+  const byP={};exItems.forEach(x=>{const m=x.page_line.match(/p(\d+):(\d+)/);if(!m)return;const p=+m[1];(byP[p]=byP[p]||[]).push({x,ln:+m[2]});});
+  const fmtLine=x=>{const t=x.decided&&x.after&&x.q!=='checks'?x.after:x.line;if(x.q==='speakers'){if(x.kind==='CHECK')return '    '+(x.decided&&x.status==='relabeled'?t:x.line);const lab=x.decided&&x.status==='relabeled'?x.after:x.current;return '              '+lab+':  '+x.line;}if(x.q==='names')return '… '+(x.decided&&x.after?x.after:x.name)+' …  (spoken at '+x.time+')';if(x.q==='checks')return x.message;return t;};
+  V.excerpts=Object.keys(byP).map(Number).sort((a,b)=>a-b).map(p=>({page:p===2?'2 · appearances':p===62?'62 · certificate':p,rows:byP[p].sort((a,b)=>a.ln-b.ln).map(({x,ln})=>({id:x.id,ln,text:fmtLine(x),go:()=>this.select(x.id),bg:cur&&cur.id===x.id?'var(--color-accent-100)':'transparent',col:'var(--color-text)',tbg:x.decided?'transparent':'var(--color-accent-100)',tfg:x.decided?'var(--color-text)':'var(--color-accent-800)',tbd:x.decided?'var(--color-text)':'var(--color-accent)'}))}));
+  /* inspector */
+  const mode=S.selMarker?'marker':S.selLine!=null?'line':'item';V.inspItem=mode==='item'&&!!cur;V.inspLine=mode==='line';V.inspMarker=mode==='marker';
+  if(cur){const it=cur;
+   V.itQueue=QN[it.q];V.itId=it.id;V.itHasKind=!!it.kind;V.itKind=it.kind||'';V.itStatus=it.decided?it.status:'Needs your decision';V.itStBg=it.decided?'var(--color-neutral-200)':'var(--color-accent)';V.itStFg=it.decided?'var(--color-text)':'var(--color-bg)';
+   const loc=this.locOf(it.id);V.itLoc=(loc?'Page '+loc.replace('p','').replace(':',', line '):it.page_line?'Page '+it.page_line.replace('p','').replace(':',', line ')+' (outside sample excerpt)':'Audio '+(it.span||[]).join('–'))+(it.id==='INA-017'?' · part01.txt:34':it.id==='SPK-02'?' · part01.txt:39':'');
+   V.itExplain={inaudible:it.proposed?'Recover re-listened a short clip around this (inaudible). Words are proposed only where decodes agree.':'The decodes do not agree. It stays (inaudible) unless you hear it clearly.',gaps:'The first pass skipped this silence; the sweep found speech in it.',speakers:{NAME:'NAME: an UNIDENTIFIED line strongly matches a known voice.',MAYBE:'MAYBE: a weaker match. Listen before changing.',CHECK:'CHECK: a labeled line sounds like someone else (possible Q/A swap).',NOLOC:'NOLOC: too short or overlapped to place by voice.'}[it.kind]||'',names:'Name verification: every spot a confusable name is spoken is re-decoded.',checks:it.blocking?'Blocking: delivery stays locked until this is fixed.':'Advisory: allowed placeholder (job.json allow_placeholders).'}[it.q];
+   V.itHasClip=it.t0!=null;V.itClip=it.t0!=null?mmss(it.t0)+'–'+mmss(it.t1)+' · '+(it.t1-it.t0).toFixed(1)+' s':'';V.itPlay=()=>this.playClip(it);V.itPlayLabel=S.clipEnd!=null&&S.playing?'Playing…':'Play clip';V.itHeard=S.played[it.id]?'✓ You listened to this clip':'Not yet listened';
+   const segs=String(it.q==='names'?it.line:it.q==='gaps'?it.found:it.line||'').split(/(\(inaudible\))/i).filter(Boolean);V.itLineSegs=segs.map(t=>({t,bg:/inaudible/i.test(t)?'var(--color-accent)':'transparent',fg:/inaudible/i.test(t)?'var(--color-bg)':'inherit',fw:/inaudible/i.test(t)?700:400}));
+   V.itIsIna=it.q==='inaudible';V.itIsSpk=it.q==='speakers';V.itIsName=it.q==='names';V.itIsGap=it.q==='gaps';V.itIsCheck=it.q==='checks';
+   if(it.q==='inaudible'){const nm=w=>w.toLowerCase().replace(/[^a-z0-9']/g,'');const sets=it.decodes.map(d=>new Set(d.text.split(/\s+/).map(nm)));const orig=new Set(it.line.split(/\s+/).map(nm));
+    V.itDecodes=it.decodes.map(d=>({model:d.model,gain:d.gain,toks:d.text.split(/\s+/).map(w=>{const n=nm(w);const k=sets.filter(s=>s.has(n)).length;const nw=!orig.has(n);return{w,fw:nw&&k>=3?800:400,bg:nw?(k>=3?'var(--color-accent-200)':k===2?'var(--color-accent-100)':'transparent'):'transparent',col:'inherit',dec:nw&&k<=1?'underline dotted':'none'};})}));
+    V.itAgreement=it.agreement;V.itHasProp=!!it.proposed;V.itPropToks=(it.proposed||'').split(/\s+/).map(w=>({w,bg:orig.has(nm(w))?'transparent':'var(--color-accent-200)',fw:orig.has(nm(w))?400:800}));}
+   if(it.q==='speakers'){V.itCurrent=it.current;V.itSuggested=it.suggested||'no suggestion';V.itScores=it.scores.map((x,i)=>({name:x[0],v:x[1].toFixed(2),w:Math.min(100,x[1]*160)+'%',c:i===0?'var(--color-accent)':'var(--color-neutral-500)',fw:i===0?800:400}));V.itNoScores=!it.scores.length;V.itHasSlices=!!it.slices;V.itSlices=it.slices||'';V.itHasNote=!!it.note;V.itNote=it.note||'';}
+   if(it.q==='names'){V.itName=it.name;V.itRole=it.role;V.itConf=it.confusable_with||'—';V.itTime=it.time;const cnt={};it.decodes.forEach(d=>cnt[d]=(cnt[d]||0)+1);V.itNameDec=it.decodes.map((d,i)=>({t:d,m:['medium.en · agc','medium.en · x8','distil-large-v3 · agc','distil-large-v3 · x8'][i],fw:cnt[d]>=2?800:400}));}
+   if(it.q==='gaps'){V.itSpan=it.span.join('–');V.itFound=it.found;}
+   if(it.q==='checks'){V.itCheckKind=it.kind;V.itBlockLabel=it.blocking?'blocking':'advisory';V.itMessage=it.message;V.itIsStack=it.kind==='stacked speaker label';}
+   const acts=this.actions(it);V.itActions=acts;V.itPending=!it.decided;V.itLocked=!it.decided&&acts.some(a=>a.disabled);V.itDecided=!!it.decided;
+   V.itDecidedBy=it.decided_by?'by '+it.decided_by+(it.decided_at?' · '+it.decided_at:''):'Machine result: no consistent words (no reviewer recorded, gap G-06)';V.itHasAfter=!!it.after;V.itAfter=it.after||'';V.itReopen=()=>this.reopen(it.id);
+   V.editIsSpk=it.q==='speakers';V.editIsText=it.q!=='speakers';
+  }
+  V.editing=S.editing&&mode==='item';V.editText=S.editText;V.editSpk=S.editSpk;
+  V.onEditText=e=>this.setState({editText:e.target.value});V.onEditSpk=e=>this.setState({editSpk:e.target.value});V.cancelEdit=()=>this.setState({editing:false});
+  V.saveEdit=()=>{const it=cur;if(it.q==='speakers')this.decide(it.id,'edited',S.editSpk,{label:S.editSpk});else this.decide(it.id,'edited',S.editText);};
+  V.spkOptions=['THE COURT','MS. REYES','MS. WHITFIELD','MR. GRANT','MR. ELLIS','THE WITNESS','THE DEFENDANT','THE CLERK','THE BAILIFF','UNIDENTIFIED SPEAKER'];
+  /* line inspector */
+  if(mode==='line'){const idx=S.selLine;const t=this.turnAt(idx);const e=S.stream[idx]||{};const pg=5+Math.floor(idx/25),ln=idx%25+1;
+   V.lnKicker=proof?'Proofread · comment':'Turn';V.lnTitle='Page '+pg+', line '+ln+(t&&t.kind==='S'?' · '+t.label:t&&(t.kind==='Q'||t.kind==='A')?' · '+t.kind+'.':'');
+   const st=S.stream[t?t.from:idx]||{};V.lnMeta=(st.lid?st.lid+' · ':'')+'starts '+mmss(st.s||0)+(st.e?' – '+mmss(st.e):'')+' · alignment '+(st.conf||'interpolated');V.lnStart=mmss(st.s||0);
+   V.lnPlay=()=>this.setState({t:st.s||0,playing:true,clipEnd:null});
+   V.lnEditable=!proof&&!!t&&t.kind!=='N';V.lnIsS=!!t&&t.kind==='S';V.lnProof=proof;
+   const prev=t&&t.kind!=='N'?D.formatTurn({...t,text:S.editText,label:S.editSpk||t.label}):[];V.lnPreview=t?'Wraps to '+prev.length+' line'+(prev.length===1?'':'s')+' (now '+(t.to-t.from+1)+'). Longest '+Math.max(...prev.map(x=>x.length),0)+'/55 characters. Later lines reflow on the 25-line grid.':'';
+   V.lnSave=()=>{const before=t.text;const s2=this.editTurn(idx,x=>{x.text=S.editText;if(x.kind==='S'&&S.editSpk)x.label=S.editSpk;});this.setState({stream:s2});this.log('p'+pg+':'+ln,'manual edit',before,S.editText,'typed by editor');this.toast('Edit saved and logged. Page grid reflowed.');};
+   V.lnSplit=()=>{const ta=document.getElementById('ps-turn');const at=ta?ta.selectionStart:0;if(!at)return;const a=S.editText.slice(0,at).trim(),b=S.editText.slice(at).trim();const s=S.stream.slice();const lines=D.formatTurn({...t,text:a}).concat(D.formatTurn({...t,text:b}));const old=s.slice(t.from,t.to+1);s.splice(t.from,t.to-t.from+1,...lines.map((l,i)=>({...(old[Math.min(i,old.length-1)]),t:l,k:(old[i]||old[0]).k+(old[i]?'':'+s'+i),items:i===0?old[0].items:[]})));this.setState({stream:s,editText:a});this.log('p'+pg+':'+ln,'split turn',t.text,a+' | '+b,'editor');};
+   V.lnMerge=()=>{const turns=D.parsePage(S.stream.map(x=>x.t));const i=turns.indexOf(turns.find(x=>x.from===t.from));const p=turns[i-1];if(!p||p.kind==='N')return;const merged={...p,text:p.text+'  '+t.text};const lines=D.formatTurn(merged);const s=S.stream.slice();const old=s.slice(p.from,t.to+1);s.splice(p.from,t.to-p.from+1,...lines.map((l,j)=>({...(old[Math.min(j,old.length-1)]),t:l,items:j===0?[].concat(...old.map(o=>o.items)):[]})));this.setState({stream:s,selLine:p.from,editText:merged.text});this.log('p'+pg+':'+ln,'merged with previous turn',t.text,merged.text,'editor');};
+  }
+  V.commentText=S.commentText;V.onComment=e=>this.setState({commentText:e.target.value});
+  V.addComment=()=>{if(!S.commentText.trim())return;const idx=S.selLine;this.setState(s=>({comments:[...s.comments,{idx,loc:'p'+(5+Math.floor(idx/25))+':'+(idx%25+1),text:s.commentText,who:this.who(),at:now()}],commentText:''}));this.toast('Issue added for the editor.');};
+  V.commentRows=S.comments.map(c=>({...c}));V.noComments=!S.comments.length;
+  V.backToItem=()=>this.setState({selLine:null,selMarker:null});
+  /* marker */
+  const isS=S.selMarker==='start';V.mkTitle=isS?'Record start':'Record end';V.mkTime=mmss(isS?S.recStart:S.recEnd);V.mkText=isS?B.job.record.start_text:B.job.record.end_text;
+  V.mkRule=isS?'Standard 1: the record starts at the Court\u2019s case call. The 12:36 of audio before it is excluded and listed in the review notes.':'Everything after the recess is other cases. findcall scanned the rest of the file; this case is not called again.';
+  const nudge=d=>{const k=isS?'recStart':'recEnd';const b=S[k];this.setState({[k]:b+d});this.log('record '+(isS?'start':'end'),'adjusted',mmss(b),mmss(b+d),'manual');};
+  V.mkMinus=()=>nudge(-0.5);V.mkPlus=()=>nudge(0.5);V.mkSet=()=>nudge(S.t-(isS?S.recStart:S.recEnd));V.mkPlay=()=>this.setState({t:(isS?S.recStart:S.recEnd)-5,playing:true,clipEnd:null});
+  /* audio dock */
+  V.playing=S.playing;V.paused=!S.playing;V.playPause=()=>this.setState({playing:!S.playing,clipEnd:null});V.back2=()=>this.seek(S.t-2);V.fwd5=()=>this.seek(S.t+5);
+  V.tLabel=mmss(S.t);V.clipLabel=S.clipEnd!=null?'Playing clip · stops at '+mmss(S.clipEnd):S.t<S.recStart?'Before the record (excluded)':S.t>S.recEnd?'After the record (excluded)':'Inside the record';
+  if(!this._wave){this._wave=Array.from({length:180},(_,i)=>Math.abs(Math.sin(i*0.37)*Math.cos(i*0.113)+0.25*Math.sin(i*1.7)));}
+  V.wave=this._wave.map((v,i)=>{const t=i/180*LEN;const inR=t>=S.recStart&&t<=S.recEnd;return{h:(18+Math.min(1,v)*78)+'%',c:t<=S.t?(inR?'var(--color-text)':'var(--color-neutral-500)'):(inR?'var(--color-neutral-500)':'var(--color-neutral-300)')};});
+  V.recL=(S.recStart/LEN*100)+'%';V.recR=((LEN-S.recEnd)/LEN*100)+'%';V.playL=(S.t/LEN*100)+'%';
+  V.ticks=S.items.filter(x=>x.t0!=null).map(x=>({id:x.id,l:(x.t0/LEN*100)+'%',c:x.decided?'var(--color-text)':'var(--color-accent)'}));
+  V.waveClick=e=>{const r=e.currentTarget.getBoundingClientRect();this.seek((e.clientX-r.left)/r.width*LEN);};
+  V.rates=[0.75,1,1.25,1.5,2].map(r=>({l:r+'×',go:()=>this.setState({rate:r}),bg:S.rate===r?'var(--color-accent)':'transparent',fg:S.rate===r?'var(--color-bg)':'inherit'}));
+  V.follow=S.follow;V.toggleFollow=()=>this.setState({follow:!S.follow});V.followBg=S.follow?'var(--color-accent)':'transparent';
+  Object.assign(V,this.vals3(V,c,gate,gateOk));
+  return V;
+ }
+ vals3(V0,c,gate,gateOk){
+  const S=this.state,D=this.D,B=D.B,V={},p=this.props;const dist=p.distribution??'both',price=p.pricing??'mixed',fin=(p.finishing??'offered')==='offered',show=p.showDecisions??true;
+  /* index */
+  V.witRows=[['Kevin Doe','6','6','13','24','27'],['Lena Park','6','31','36','—','—']].map(r=>({name:r[0],sw:r[1],dx:r[2],cx:r[3],rd:r[4],rx:r[5]}));
+  V.chronRows=B.index.chronological.map(r=>({e:r[0],p:r[1]==null?'':String(r[1])}));
+  /* checks */
+  V.gateRows=gate.map(g=>({...g,mark:g.ok?'✓':'',bg:g.ok?'var(--color-text)':'transparent',bd:g.ok?'var(--color-text)':'var(--color-accent)'}));
+  const left=gate.filter(g=>!g.ok);V.gateSummary=gateOk?'All standards met. Ready to deliver.':left.length+' of 7 not met yet';
+  const b=S.build;V.buildRows=BUILD.map((l,i)=>{const done=b.done&&b.ok?true:i<b.step;const run=b.running&&i===b.step;const fail=b.done&&!b.ok&&i===3;return{l,s:fail?'1 blocking':done?'done':run?'running…':'',dot:fail?'var(--color-accent)':done?'var(--color-text)':run?'var(--color-neutral-500)':'var(--color-neutral-300)',anim:run?'psPulse 1s infinite':'none',bg:fail?'var(--color-accent-100)':'transparent'};});
+  V.buildFailed=b.done&&!b.ok;V.buildPassed=b.done&&b.ok;V.buildVersion=b.version;
+  V.checkRows=S.items.filter(x=>x.q==='checks').map(x=>({kind:x.kind,loc:x.page_line,msg:x.decided&&x.blocking?'Fixed: turns merged by '+x.decided_by:x.message,tag:x.blocking?(x.decided?'fixed':'blocking'):'advisory',bg:x.blocking&&!x.decided?'var(--color-accent)':'transparent',fg:x.blocking&&!x.decided?'var(--color-bg)':'var(--color-text)',bd:x.blocking&&!x.decided?'var(--color-accent)':'var(--color-divider)',go:()=>this.select(x.id)}));
+  V.auditRows=[...S.audit,{ts:'2026-11-15 20:41',who:'Riley Scopist',id:'INA-031',action:'accepted',before:"So I don't think it's anything (inaudible).",after:"So, I mean, I don't think it's anything judicially --",evidence:'4 of 4'}];
+  /* new job */
+  V.expNames=B.job.expected_names;V.showDist=true;
+  V.procWhere=dist==='desktop'?[{l:'This PC',s:'Audio and transcript never leave this computer',on:true}]:dist==='web'?[{l:'Pro Scripts server',s:'Uploaded encrypted; deleted after delivery per retention policy',on:true}]:[{l:'This PC (default)',s:'Audio never leaves this computer',on:true},{l:'Hosted, this job only',s:'Opt-in; logged with endpoint and what was sent',on:false}];
+  V.showFin=fin;V.engineShort=dist==='web'?'the Pro Scripts server':'this PC';
+  const est={hour:['2.90 hr × rate','Per audio hour (AutoScript charges $15.00/hr for ASR)'],page:['63 pp × rate','Per finished page, counted at build'],seats:['Included','Seat plan: no per-job charge'],mixed:['2.90 hr × rate','Seat plan + audio hours']}[price];V.estAmt=est[0];V.estHow=est[1]+(fin?' · finishing add-on priced separately':'');
+  V.startJob=()=>this.startProc();
+  /* processing */
+  const P=S.proc;
+  if(P){V.procJob='Doe - Bond Hearing - July 10, 2025 · 7-10-2025 docket recording.mp3';V.procHeadline=P.done?'Processing complete':P.needs?'Waiting for you':P.error?'Interrupted':P.paused?'Paused':PST[P.i]+' · '+Math.round(P.prog*100)+'%';
+   V.procRows=PST.map((n,i)=>{const done=i<P.i||P.done;const cur=i===P.i&&!P.done;const need=cur&&P.needs;return{name:n,cmd:PCMD[i],pct:done?'100%':cur?Math.round(P.prog*100)+'%':'0%',bar:need?'var(--color-accent)':'var(--color-text)',sub:done?(B.stages[i]&&B.stages[i].detail||'done'):need?'needs your input':cur?(i===1?'window '+P.win+'/44 · resumable':'running'):'queued',mark:done?'✓':need?'!':cur?'':'',dot:done?'var(--color-text)':need?'var(--color-accent)':'transparent',dotFg:'var(--color-bg)',dotBd:done?'var(--color-text)':need||cur?'var(--color-accent)':'var(--color-divider)',anim:cur&&!need&&!P.paused&&!P.error?'psPulse 1.2s infinite':'none',bg:need?'var(--color-accent-100)':'transparent',noRerun:!done};});
+   const eta=this.procEta(P);V.procEta=P.done?'Done':P.needs?'Paused for you':dur(eta);V.procEtaSub=P.done?'All stages finished':P.needs?'Remaining after you confirm: '+dur(eta):'Finishes around '+new Date(Date.now()+eta*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' · ~0.5× real time on this PC';
+   V.procLog=P.log.slice(-40);V.procNeeds=!!P.needs;V.procDone=!!P.done;V.procErr=!!P.error;V.procWin=P.win;
+   V.procNoPause=!!(P.done||P.needs);V.procPauseLabel=P.paused?'Resume':'Pause';V.procPause=()=>this.setState({proc:{...P,paused:!P.paused,log:[...P.log,P.paused?'resumed from checkpoint':'paused by '+this.who()]}});
+   V.procInterrupt=()=>this.setState({proc:{...P,error:true,log:[...P.log,'ERROR engine stopped (system sleep) at window '+P.win+'/44']}});
+   V.procResume=()=>this.setState({proc:{...P,error:false,log:[...P.log,'resumed: window '+P.win+'/44 from cache, nothing re-run']}});
+   V.procSkip=()=>this.setState({proc:{...P,prog:0.99,win:P.i===1?43:P.win}});
+   V.confirmRecord=()=>{this.setState({proc:{...P,needs:false,i:3,prog:0,log:[...P.log,'record confirmed 12:36.0–87:18.0 by '+this.who()]}});this.setState(s=>({audit:[{ts:now(),who:this.who(),id:'record',action:'confirmed start/end',before:'',after:'12:36.0 – 87:18.0',evidence:'findcall'},...s.audit]}));};
+  } else {V.procJob='Doe - Bond Hearing - July 10, 2025';V.procHeadline='Processing complete';V.procRows=B.stages.slice(0,8).map((x,i)=>({name:x.stage,cmd:PCMD[i],pct:'100%',bar:x.status==='in review'?'var(--color-accent)':'var(--color-text)',sub:(x.detail||x.at||x.status),mark:'✓',dot:'var(--color-text)',dotFg:'var(--color-bg)',dotBd:'var(--color-text)',anim:'none',bg:'transparent',noRerun:false}));V.procEta='Done';V.procEtaSub='Transcription took 1h 47m';V.procLog=['transcribe: done (1h 47m)','findcall: 12:36 case call; 87:18 recess','gaps: 14 silences re-listened; 2 contained speech','align: 525 aligned, 10 weak, 54 interpolated','recover: 8 marks in review','speakers: self-test 92%'];V.procNeeds=false;V.procDone=true;V.procErr=false;V.procNoPause=true;V.procPauseLabel='Pause';}
+  V.playStart=()=>this.setState({t:756-3,playing:true,clipEnd:762});V.playEnd=()=>this.setState({t:5238-3,playing:true,clipEnd:5243});
+  V.goWsFromProc=()=>{this.setState({q:'inaudible'});this.select('INA-017');this.go('workspace');};
+  /* cases */
+  V.goCase=()=>this.go('case');V.goWsPlain=()=>this.go('workspace');
+  V.caseTabs=[['glossary','Name glossary'],['voices','Voice prints'],['app','Appearances'],['vols','Volumes']].map(([k,l])=>({label:l,go:()=>this.setState({caseTab:k}),fw:S.caseTab===k?800:400,sh:S.caseTab===k?'inset 0 -3px 0 var(--color-accent)':'none'}));
+  V.ctGlossary=S.caseTab==='glossary';V.ctVoices=S.caseTab==='voices';V.ctApp=S.caseTab==='app';V.ctVols=S.caseTab==='vols';
+  V.glossRows=[];B.case.name_glossary.forEach(g=>{if(!g.occurrences.length)V.glossRows.push({name:g.name,role:g.role,conf:g.confusable_with||'—',loc:'not spoken in these hearings',dec:'—',state:'no occurrences',bg:'var(--color-neutral-200)',fg:'var(--color-text)',bd:'transparent'});g.occurrences.forEach((o,i)=>{const it=S.items.find(x=>x.q==='names'&&x.name===g.name&&x.page_line===o.page_line);const stt=it&&it.decided&&it.status!=='verified'?it.status:o.verified;const ok=stt==='verified';V.glossRows.push({name:i?'':g.name,role:i?'':g.role,conf:i?'':(g.confusable_with||'—'),loc:o.page_line+' · '+o.time,dec:o.decodes.join(' / '),state:stt,bg:ok?'var(--color-text)':'transparent',fg:ok?'var(--color-bg)':'var(--color-accent-800)',bd:ok?'var(--color-text)':'var(--color-accent)'});});});
+  V.voiceRows=B.case.voice_prints.map(v=>({speaker:v.speaker,samples:v.samples,w:(v.self_test*100)+'%',p:Math.round(v.self_test*100)+'%',c:v.self_test<0.85?'var(--color-accent)':'var(--color-text)',src:v.source||'enrolled from own lines'}));
+  V.bondStage=S.delivered?'Delivered':'Review queues open';
+  /* deliver */
+  const pages=this.paginate();if(!this._pv)this._pv=5;const pv=S.prevPage||5;const pgx=pages.find(x=>x.n===pv)||pages[0];
+  V.delivFile='JULY_10_2025_BOND_HEARING.pdf · v'+b.version+(b.ok&&!b.stale?'':' (last built; rebuild needed)');
+  V.thumbs=Array.from({length:63},(_,i)=>{const n=i+1;const has=pages.some(x=>x.n===n);return{n,go:()=>has&&this.setState({prevPage:n}),bg:n===pv?'var(--color-accent)':has?'var(--color-neutral-100)':'var(--color-neutral-200)',bd:has?'var(--color-text)':'var(--color-divider)'};});
+  V.prevRows=pgx.rows.map((r,i)=>({n:i+1,t:r.t}));
+  V.notes=S.notes;V.onNotes=e=>this.setState({notes:e.target.value});
+  V.confirmCount=S.confirms.length;V.confirmRows=S.confirms.map(x=>({q:x.question,st:S.answered?'answered':x.added?'added from review':'open'}));
+  V.delivHow={desktop:'desktop: sends email with files attached + saves to the delivery folder',web:'web: reporter portal link',both:'portal link + email; files stay on this PC until sent'}[dist];
+  V.cantSend=!gateOk||S.delivered||S.role==='Proofer';V.sendLabel=S.delivered?'Delivered ✓':'Send to reporter';V.doDeliver=()=>this.deliver();
+  V.gateBlocked=!gateOk;V.gateLeft=left.map(g=>g.l).join(' · ');
+  V.versions=[...(b.version>3?[{v:b.version,t:'Built '+(S.audit.find(a=>a.action&&a.action.startsWith('built'))||{ts:''}).ts,s:S.delivered?'delivered':'current'}]:[]),{v:3,t:'docx + pdf + review notes · 63 pages',s:b.version>3?'superseded':'current'}];
+  /* invoices */
+  V.invTabs=[['invoices','Client invoices'],['rates','Rates'],['usage','Pro Scripts usage & plan']].map(([k,l])=>({label:l,go:()=>this.setState({invTab:k}),fw:S.invTab===k?800:400,sh:S.invTab===k?'inset 0 -3px 0 var(--color-accent)':'none'}));
+  V.itInvoices=S.invTab==='invoices';V.itRates=S.invTab==='rates';V.itUsage=S.invTab==='usage';
+  V.invStatus=S.invStatus;V.invBg=S.invStatus==='paid'?'var(--color-text)':S.invStatus==='sent'?'var(--color-accent-100)':'var(--color-neutral-200)';V.invFg=S.invStatus==='paid'?'var(--color-bg)':S.invStatus==='sent'?'var(--color-accent-800)':'var(--color-text)';
+  V.invNoSend=S.invStatus!=='draft'||!S.delivered;V.invNoPaid=S.invStatus!=='sent';
+  V.invSend=()=>{this.setState({invStatus:'sent'});this.log('PS-2026-002','invoice sent','draft','sent','63 × $2.00');this.toast('Invoice PS-2026-002 sent to Kay Reporter.');};
+  V.invPaid=()=>{this.setState({invStatus:'paid'});this.log('PS-2026-002','marked paid','sent','paid','');};
+  V.priceCards=[['hour','Per audio hour','2.90 hr this month','Credit balance + top-up (AutoScript parity) on Dashboard and here'],['page','Per page','63 finished pages','Meter on build; shows on each job’s Deliver screen'],['seats','Per seat','4 seats · 3 used','Seat count in Team; no per-job meter'],['mixed','Mix','Seats + audio hours','Plan card + usage meter']].map(([k,t,bd,ui])=>({tag:k===price?'Preview: selected':'Option',title:t,body:bd,ui,bg:k===price?'var(--color-accent-100)':'transparent'}));
+  /* team */
+  V.teamTabs=[['members','Members'],['inv','Invitations'],['reports','Reports'],['att','Attorneys report']].map(([k,l])=>({label:l,go:()=>this.setState({teamTab:k}),fw:S.teamTab===k?800:400,sh:S.teamTab===k?'inset 0 -3px 0 var(--color-accent)':'none'}));
+  V.ttMembers=S.teamTab==='members';V.ttOther=!V.ttMembers;V.teamOtherText={inv:'No pending invitations in the sample (gap G-10).',reports:'Per-member pages, jobs and turnaround. Needs an activity series (gap G-01).',att:'Appearances per attorney across cases, built from Case appearances.'}[S.teamTab]||'';
+  V.permRows=[['Work review queues, edit, build','✓','✓','—','—','—'],['Proofread and comment','✓','✓','✓','—','—'],['Deliver to reporter','✓','✓','—','—','—'],['See rates, invoices, plan','✓','—','—','✓','own only'],['Change rates','✓','—','—','✓','—'],['Invite members, set claim limits','✓','—','—','—','—'],['Upload audio','✓','✓','—','—','✓'],['Answer confirmations, download','—','—','—','—','✓']].map(r=>({c:r[0],o:r[1],e:r[2],p:r[3],b:r[4],r:r[5]}));
+  /* settings */
+  V.setTabs=[['profile','Reporter profile'],['formats','Format profiles'],['rates','Default rates'],['proc','Processing'],['keys','Hotkeys & pedal'],['notif','Notifications']].map(([k,l])=>({label:l,go:()=>this.setState({setTab:k}),bg:S.setTab===k?'var(--color-surface)':'transparent',fw:S.setTab===k?800:400}));
+  ['profile','formats','rates','proc','keys','notif'].forEach(k=>V['st'+{profile:'Profile',formats:'Formats',rates:'Rates',proc:'Proc',keys:'Keys',notif:'Notif'}[k]]=S.setTab===k);
+  V.formats=[{n:'Texas UFM · in-court hearing',d:'25 lines · 55 characters incl. indent · labels after 14 spaces · Q./A. · headings after 18 spaces · box border',s:'Cover, appearances, chronological index, exhibit index, body from page 5, certificate, disclosure'},{n:'Civil deposition · Quest',d:'Deposition profile',s:'Spec in FORMAT_SPECIFICATION.md (not in sample)'},{n:'Civil deposition · Elite',d:'Deposition profile',s:'Spec in FORMAT_SPECIFICATION.md (not in sample)'}];
+  V.setDist={desktop:'Desktop app: the engine runs on this PC. No upload.',web:'Hosted web: the engine runs on the Pro Scripts server; audio is uploaded encrypted.',both:'Desktop engine by default; hosted processing can be switched on per job.'}[dist];
+  /* portal */
+  const pst=STATES.portal[S.vstate];const ppanel=['empty','loading','error'].includes(S.vstate);
+  V.pShowPanel=ppanel;V.pHomeShow=!ppanel&&!S.pjob;V.pJobShow=!ppanel&&S.pjob;V.pHome=e=>{if(e&&e.preventDefault)e.preventDefault();this.setState({pjob:false});};V.pOpenJob=()=>this.setState({pjob:true});
+  if(S.role==='Reporter'&&pst){V.panelTitle=pst[0];V.panelBody=pst[1];V.panelAction=pst[2]||'';V.hasPanelAction=!!pst[2];V.panelKicker={empty:'Empty state',loading:'Loading',error:'Something went wrong'}[S.vstate]||'';V.panelGo=()=>this.setState({vstate:'normal'});}
+  V.pNeedsAnswers=S.delivered&&!S.answered||S.vstate==='input';V.pStatus=S.delivered?(S.answered?'Final':'Ready for you'):'In progress';V.pStBg=S.delivered&&!S.answered?'var(--color-accent)':'var(--color-neutral-200)';V.pStFg=S.delivered&&!S.answered?'var(--color-bg)':'var(--color-text)';
+  V.pInv2=S.delivered;V.pDelivered=S.delivered;V.pNotDelivered=!S.delivered;
+  const A=S.answers;const setA=(k,v)=>this.setState({answers:{...A,[k]:v}});
+  V.q0=[['yes','Yes, Whitfield'],['no','No, it’s spelled…']].map(([k,l])=>({l,go:()=>setA('a0',k),bg:A.a0===k?'var(--color-accent)':'transparent',fg:A.a0===k?'var(--color-bg)':'inherit'}));V.q0No=A.a0==='no';V.a0t=A.a0t;V.onA0t=e=>setA('a0t',e.target.value);
+  V.q1=['Lena','Lina','Other'].map(k=>({l:k,go:()=>setA('a1',k),bg:A.a1===k?'var(--color-accent)':'transparent',fg:A.a1===k?'var(--color-bg)':'inherit'}));
+  V.pPlayLena=()=>{this.setState({t:ts('41:47.0')-2,playing:true,clipEnd:ts('41:47.0')+3});this.toast('Playing 41:45–41:50 · “Lena Park”');};
+  V.a2=A.a2;V.onA2=e=>setA('a2',e.target.value);
+  V.pExtra=S.confirms.slice(3).map(x=>({q:x.question}));
+  V.pCantSubmit=S.answered||!A.a0||!A.a1;V.pSubmitLabel=S.answered?'Answers sent ✓':'Send answers';V.pSubmitHint=S.answered?'Your editor will finalize the transcript.':'You can leave the SBOT blank if you don’t have it yet.';
+  V.pSubmit=()=>{this.setState({answered:true,confirms:S.confirms.map(x=>({...x,status:'answered'}))});this.setState(s=>({audit:[{ts:now(),who:'Kay Reporter',id:'confirmations',action:'answered',before:'3 open',after:'Whitfield: '+(A.a0==='yes'?'correct':A.a0t)+' · first name: '+A.a1+' · SBOT: '+(A.a2||'blank'),evidence:'reporter portal'},...s.audit]}));this.notify({t:'Kay Reporter answered the confirmations',sub:'Doe - Bond Hearing → final',go:'deliver',dot:'acc'});this.toast('Thanks. Your answers were sent.');};
+  const dl=!S.delivered;V.pDownloads=[['JULY_10_2025_BOND_HEARING.docx','63 pp'],['JULY_10_2025_BOND_HEARING.pdf','63 pp'],['REVIEW_NOTES_JULY_10_2025.txt','notes']].map(([f,m])=>({f,m,off:dl}));
+  V.pInvState=S.delivered?'Status: '+S.invStatus+(S.invStatus==='draft'?' (not yet issued)':''):'Issued after delivery';
+  /* overlays */
+  V.dlgBulk=S.dialog==='bulk';V.dlgDelivered=S.dialog==='delivered';V.closeDlg=()=>this.setState({dialog:null});
+  const strong=S.items.filter(x=>x.q==='speakers'&&x.kind==='NAME'&&!x.decided);
+  V.bulkRows=strong.map(x=>({id:x.id,line:x.line,to:x.suggested,v:x.scores[0][1].toFixed(2)}));
+  V.bulkDo=()=>{strong.forEach(x=>this.decide(x.id,'relabeled (bulk)',x.suggested,{label:x.suggested,stay:true}));this.setState({dialog:null});this.toast(strong.length+' relabeled. Each logged as your decision.');};
+  V.dlgToInv=()=>{this.setState({dialog:null,invTab:'invoices'});this.go('invoices');};
+  V.hasToast=!!S.toast;V.toastText=S.toast||'';
+  return V;
+ }
+}
+</script>
+</body>
+</html>
