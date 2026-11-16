@@ -36,6 +36,10 @@ Interactive states are themed, never browser defaults: give every interactive el
 | `.btn` with `.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.btn-icon`, `.btn-block` | Actions — the primary is a solid accent fill | components/buttons.html |
 | `.tag` with `.tag-accent`, `.tag-accent-2`, `.tag-neutral`, `.tag-outline` | Small labels tinted from the ramps (mono palette: accent-2 reads the same as accent) | components/buttons.html |
 | `.field` + `label`, `.input`, `.radio` + `.dot`, `.seg` + `.seg-opt` | Form fields and choices on native elements — no script | components/forms.html |
+| `.checkbox` + `.box` | Square checkbox with a tick (never a `.radio .dot` with its radius overridden) | Pro Scripts prototype |
+| `--font-transcript` | Courier-metric face for the record; sized by the page's `.ufm` class so 56 characters always fit | Pro Scripts prototype |
+
+Disabled buttons use a solid `--color-neutral-300` fill with `--color-neutral-800` ink (6.8:1), not reduced opacity.
 | `.card` with `.card-kicker`, `.card-title`, `.card-body`, `.card-meta`; `.elev-sm/md/lg` | Surface-filled content cards; elevation utilities | components/cards.html |
 | `.nav` + `.nav-brand` | The header bar | components/navigation.html |
 | `.table` | Data tables with themed header and row rules | components/table.html |

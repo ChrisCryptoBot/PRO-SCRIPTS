@@ -44,6 +44,9 @@
   --font-heading: "Archivo", system-ui, sans-serif;
   --font-heading-weight: 800;
   --font-body: "Archivo", system-ui, sans-serif;
+  /* The record itself (Texas UFM pages, decodes, proposed lines): Courier-metric so 55 characters
+     fill the same measure as the printed page.  Size it with the .ufm class, not per use. */
+  --font-transcript: "Courier Prime", "Courier New", Courier, monospace;
 
   --space-1: 4.0px;
   --space-2: 8.0px;
@@ -122,7 +125,16 @@ figcaption {
   border-radius: var(--radius-md);
 }
 .btn svg { display: block; }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Disabled: a solid neutral fill + dark ink instead of fading the control.
+   (Fading the red primary to 45% left ~1.9:1 contrast; neutral-800 on neutral-300 is 6.8:1.) */
+.btn:disabled, .btn:disabled:hover, .btn:disabled:active {
+  cursor: not-allowed; background: transparent; color: var(--color-neutral-700);
+  border-color: var(--color-neutral-300);
+}
+.btn-primary:disabled, .btn-primary:disabled:hover, .btn-primary:disabled:active {
+  background: var(--color-neutral-300); color: var(--color-neutral-800); border-color: var(--color-neutral-300);
+}
+.btn-ghost:disabled, .btn-ghost:disabled:hover { border-color: transparent; }
 .btn-primary { background: var(--color-accent); color: var(--color-bg); }
 .btn-primary:hover { background: var(--color-accent-600); }
 .btn-primary:active { background: var(--color-accent-700); }
@@ -163,6 +175,22 @@ textarea.input { min-height: 90px; resize: vertical; }
   box-shadow: inset 0 0 0 4px var(--color-bg);
 }
 .radio input:focus-visible + .dot { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+/* Checkbox: square box, ink tick on the accent fill.  Markup:
+   <label class="checkbox"><input type="checkbox"><span class="box"></span>Label</label> */
+.checkbox { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
+.checkbox input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+.checkbox .box {
+  position: relative; width: 16px; height: 16px; flex: none; border-radius: var(--radius-sm);
+  border: 1.5px solid var(--color-divider); background: var(--color-bg);
+}
+.checkbox:hover .box { border-color: var(--color-accent); }
+.checkbox input:checked + .box { border-color: var(--color-accent); background: var(--color-accent); }
+.checkbox input:checked + .box::after {
+  content: ""; position: absolute; left: 4px; top: 0px; width: 5px; height: 10px;
+  border: solid var(--color-bg); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.checkbox input:focus-visible + .box { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.checkbox input:disabled + .box { border-color: var(--color-neutral-300); background: var(--color-neutral-200); }
 .seg {
   display: inline-flex; overflow: hidden;
   border: 1px solid var(--color-divider); border-radius: var(--radius-md);
