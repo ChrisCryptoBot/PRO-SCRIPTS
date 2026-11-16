@@ -96,6 +96,16 @@ def propose_fill(line_text, occurrence, decodes, prev_text="", next_text=""):
 
 
 # --------------------------------------------------------------------------- builders
+def resolve_line(parts, by_id, line_id, text):
+    """Pipeline reports name lines by id, but ids shift when a line is inserted or removed after the
+    report was made.  Keep the id if it still holds that text; otherwise find the one line that does."""
+    cur = by_id.get(line_id)
+    if cur is not None and cur["text"] == text:
+        return line_id
+    same = [p["id"] for p in parts if p["text"] == text]
+    return same[0] if len(same) == 1 else None
+
+
 def _neighbors(parts):
     spoken = [p for p in parts if p["code"] not in {"X", "B", "N", "S", "SW", "WIT", "EO", "EA", "DEO", "DEA", "MARK"}]
     idx = {p["id"]: i for i, p in enumerate(spoken)}
@@ -114,7 +124,10 @@ def inaudible_items(files, parts):
             lid = ref.get("line_id")
             if not lid:
                 continue
+            lid = resolve_line(parts, by_id, lid, ref.get("text")) or lid
             cur = by_id.get(lid)
+            if cur is not None and cur["text"] != ref.get("text") and INAUDIBLE.search(ref.get("text", "")):
+                cur = None   # the line was rewritten since recovery ran: stale
             text = cur["text"] if cur else ref.get("text", "")
             occ = int(ref.get("occurrence", 0))
             i = idx.get(lid)
@@ -141,7 +154,10 @@ def gap_items(files, parts, alignment):
         return []
     out = []
     for gap in g["gaps"]:
-        segs = [s for d in gap["decodes"] for s in d.get("segments", []) if TOK.search(s["text"])]
+        # the sweep pads each silence by 1 s on both sides; speech in the padding is the
+        # neighbouring line that is already in the transcript, not skipped speech
+        segs = [s for s in (gap["decodes"][0].get("segments", []) if gap["decodes"] else [])
+                if TOK.search(s["text"]) and s["start"] >= gap["t0"] + 0.75 and s["start"] < gap["t1"] - 1.0]
         found = " ".join(s["text"] for s in segs).strip()
         anchor = None
         for u in alignment or []:
@@ -168,12 +184,15 @@ def speaker_items(files, parts, job):
     by_id = {p["id"]: p for p in parts}
     out = []
     for it in s["items"]:
+        it = dict(it, line_id=resolve_line(parts, by_id, it["line_id"], it["text"]) or it["line_id"])
         cur = by_id.get(it["line_id"])
+        if cur is not None and cur["text"] != it["text"]:
+            cur = None
         target = label_for.get(it["suggested"], it["suggested"]) if it.get("suggested") else None
         can = bool(cur and target in labels and target != "U" and cur["code"] in labels | {"U"})
         out.append({
             "kind": "speaker", "subkind": it["kind"],
-            "key": "spk|%s|%s|%s" % (it["kind"], it["line_id"], it["text"]),
+            "key": "spk|%s|%s|%s" % (it["kind"], it["current"], it["text"]),   # not the id: ids shift
             "line_id": it["line_id"], "line_raw": cur["raw"] if cur else None,
             "clip": it.get("span"), "current": it["current"], "suggested": target,
             "suggested_name": it.get("suggested_name"),

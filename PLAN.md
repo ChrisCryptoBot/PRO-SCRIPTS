@@ -129,6 +129,27 @@ Confidentiality: the app folder, tests, fixtures and any git history contain onl
 
 ---
 
+## 5b. Phase 1 status (engine service, 2026-11-16)
+
+| Gap | Done in | How it was verified |
+|---|---|---|
+| G-24 apply a decision | `apply.py`, `jobs.decide()` | unit tests: stale-line refusal, id remap on insert/split/merge/delete, split+merge prints identical pages, replay gives identical bytes; end-to-end on the synthetic hearing |
+| G-14 audit log | `audit.py`, every write path | unit + API tests; E2E audit lists every action |
+| G-16 progress / ETA / events | pipeline `CRP_PROGRESS_FILE`; `stages.py`; `/api/events` (SSE) | unit tests (ETA, restart closes out interrupted runs); E2E waits on live stage status |
+| G-15 stage who/when/version | `stages.jsonl` (command, run_by, input hash, exit, duration, log) | E2E |
+| G-03 findcall JSON | pipeline `findcall --json` + record review item | E2E: start 12.4 s (cause + name match), end 111.1 s |
+| G-05 speaker thresholds | pipeline `speaker_audit.json` | E2E: NAME 0.84 (relabelled), false CHECK rejected |
+| G-07 per-page text + line ids | `pages.py` via the builder's own `render()` | character-for-character against the design sample; API test |
+| G-22 index write-back | `indexspec.py` (validates keys/marks, overflow is a problem not a crash) | unit tests |
+| G-23 structured front matter | `frontmatter.py` (+ reporter identity lines) | unit tests against the template's line shapes; E2E |
+| G-13 versions · G-29 build overwrote the deliverable | builds go to `pro_scripts/deliverables/vN/` (`CRP_OUT_DOCX`) with a manifest | E2E |
+| G-30 shifting line ids | id remap + re-locating report lines by text on refresh | regression test after a real E2E bug |
+| G-33 delivery gate | `jobs.gate()`; deliver refuses unless 7/7 | E2E (it correctly blocked a build with stacked labels) |
+| G-25 delivery (copy part) | `jobs.deliver()` to the delivery folder (dev: `_PRO_SCRIPTS_DEV\delivered`) | E2E. Email and invoices: Phase 2. |
+| G-28 clips | `/clip` cuts from the decoded cache (≤ 120 s) | used by the UI in Phase 2 |
+
+Pipeline changes are additive and logged in `pipeline\CHANGELOG.md` (2026-11-16): old vs new code on the synthetic hearing gave byte-identical reports, alignment, builds and output; the reference job still passes (63 pages, 0 problems, identical text). Not yet built: members/roles, clients, invoices, cases and name-glossary records (data-model gaps, Phase 2 with their screens).
+
 ## 6. Decisions (answered 2026-11-16)
 1. **Distribution (G-19): local-first web app.** Python engine on this PC + browser UI at `localhost`; package as a desktop app later. Consequence: the reporter portal is built as a screen but is not reachable from the internet in v1; reporters receive deliverables and confirmation items by email (or a delivery folder) until a small hosted portal is added in a later phase. The engine-location / hosted-opt-in plug points stay in the UI, defaulting to "this PC, local only".
 2. **Pricing (G-18): per page now, meter everything.** v1 issues per-page invoices ($2/page, Net 30 default, rate per client). Every job also records audio hours, pages and seats used; per-hour, per-seat and credit balances are data-model-ready but switched off.
