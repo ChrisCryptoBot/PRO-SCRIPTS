@@ -28,11 +28,12 @@
 .ufm-line .ln{text-align:right;padding-right:.6em;opacity:.55;font-size:.92em}
 .ufm-line .tx{white-space:pre}
 .ufm-snippet{font-family:var(--font-transcript);font-size:13.5px;line-height:1.6}
+.ufm-ruler{font-family:var(--font-transcript);font-size:clamp(7.6px,calc((100cqi - 66px) / 33.6),11.5px);line-height:1.45}
 .ufm-scroll{overflow:auto;max-width:100%}
 .ps-tag{font:600 9.5px ui-monospace,Menlo,monospace;padding:1px 4px;white-space:nowrap;cursor:pointer}
 /* ---- workspace: three panes that never push the inspector off screen ---- */
 .ws{container-type:inline-size;container-name:ws}
-.ws-panes{flex:1;min-height:0;display:grid;grid-template-columns:250px minmax(0,1fr) 340px;position:relative}
+.ws-panes{flex:1;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr) clamp(370px,30.5cqi,430px);position:relative}
 .ws-queue-mini{display:none}
 .ws-insp-close{display:none}
 @container ws (max-width:1280px){
@@ -211,7 +212,7 @@
 <thead><tr><th style="width:28px"></th><th>Title</th><th>Client</th><th>Case</th><th>Stage</th><th>Open items</th><th class="nowrap">Pages</th><th>Duration</th><th>Due</th><th>Assignee</th><th>Created</th></tr></thead>
 <tbody>
 <sc-for list="{{ jobRows }}" as="j" hint-placeholder-count="3">
-<tr style="cursor:pointer;background:{{ j.bg }}"><td><label class="checkbox" aria-label="Select {{ j.title }}"><input type="checkbox" checked="{{ j.sel }}" onChange="{{ j.toggle }}"><span class="box"></span></label></td><td onClick="{{ j.open }}" style="min-width:180px"><b>{{ j.title }}</b><sc-if value="{{ j.rush }}"><span class="tag tag-accent" style="margin-left:6px">Rush</span></sc-if></td><td class="nowrap">{{ j.client }}</td><td class="nowrap">{{ j.case }}</td><td onClick="{{ j.open }}"><span class="tag nowrap" style="background:{{ j.stBg }};color:{{ j.stFg }};border:1px solid {{ j.stBd }}">{{ j.stage }}</span><sc-if value="{{ j.hasProg }}"><div style="height:4px;margin-top:4px;background:var(--color-neutral-300);width:120px"><div style="height:4px;width:{{ j.prog }};background:var(--color-text)"></div></div><span class="nowrap" style="font-size:11px;opacity:.7">{{ j.eta }}</span></sc-if></td><td style="font-size:12px"><sc-if value="{{ j.hasItems }}"><span style="display:flex;flex-wrap:wrap;gap:3px 6px;max-width:220px"><sc-for list="{{ j.itemChips }}" as="c" hint-placeholder-count="5"><span class="nowrap" style="color:{{ c.fg }};font-weight:{{ c.fw }}">{{ c.t }}</span></sc-for></span></sc-if><sc-if value="{{ j.noItems }}"><span style="opacity:.6">—</span></sc-if></td><td class="nowrap">{{ j.pages }}</td><td class="nowrap">{{ j.duration }}</td><td class="nowrap">{{ j.due }}</td><td class="nowrap">{{ j.assignee }}</td><td class="nowrap">{{ j.created }}</td></tr>
+<tr style="cursor:pointer;background:{{ j.bg }}"><td><label class="checkbox" aria-label="Select {{ j.title }}"><input type="checkbox" checked="{{ j.sel }}" onChange="{{ j.toggle }}"><span class="box"></span></label></td><td onClick="{{ j.open }}" class="nowrap" style="min-width:220px"><b>{{ j.title }}</b><sc-if value="{{ j.rush }}"><span class="tag tag-accent" style="margin-left:6px">Rush</span></sc-if></td><td class="nowrap">{{ j.client }}</td><td class="nowrap">{{ j.case }}</td><td onClick="{{ j.open }}"><span class="tag nowrap" style="background:{{ j.stBg }};color:{{ j.stFg }};border:1px solid {{ j.stBd }}">{{ j.stage }}</span><sc-if value="{{ j.hasProg }}"><div style="height:4px;margin-top:4px;background:var(--color-neutral-300);width:120px"><div style="height:4px;width:{{ j.prog }};background:var(--color-text)"></div></div><span class="nowrap" style="font-size:11px;opacity:.7">{{ j.eta }}</span></sc-if></td><td style="font-size:12px"><sc-if value="{{ j.hasItems }}"><span style="display:flex;flex-wrap:wrap;gap:3px 6px;max-width:220px"><sc-for list="{{ j.itemChips }}" as="c" hint-placeholder-count="5"><span class="nowrap" style="color:{{ c.fg }};font-weight:{{ c.fw }}">{{ c.t }}</span></sc-for></span></sc-if><sc-if value="{{ j.noItems }}"><span style="opacity:.6">—</span></sc-if></td><td class="nowrap">{{ j.pages }}</td><td class="nowrap">{{ j.duration }}</td><td class="nowrap">{{ j.due }}</td><td class="nowrap">{{ j.assignee }}</td><td class="nowrap">{{ j.created }}</td></tr>
 </sc-for>
 </tbody>
 </table>
@@ -329,6 +330,15 @@
 <div style="padding:12px 16px;display:flex;flex-direction:column;gap:12px">
 <div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">On the page now</span><div class="ufm-snippet" style="background:var(--color-neutral-100);border:1px solid var(--color-divider);padding:8px 10px;line-height:1.5"><sc-for list="{{ itLineSegs }}" as="s" hint-placeholder-count="1"><span style="background:{{ s.bg }};color:{{ s.fg }};font-weight:{{ s.fw }}">{{ s.t }}</span></sc-for></div></div>
 
+<sc-if value="{{ editing }}">
+<div style="display:flex;flex-direction:column;gap:8px;border:2px solid var(--color-text);padding:10px">
+<sc-if value="{{ editIsSpk }}"><div class="field"><label>Speaker</label><select class="input" value="{{ editSpk }}" onChange="{{ onEditSpk }}"><sc-for list="{{ spkOptions }}" as="o" hint-placeholder-count="8"><option value="{{ o }}">{{ o }}</option></sc-for></select></div></sc-if>
+<sc-if value="{{ editIsText }}"><div class="field"><label>Text (re-wrapped to 55 characters on save)</label><textarea class="input ufm-snippet" style="min-height:64px" value="{{ editText }}" onChange="{{ onEditText }}"></textarea></div>
+<sc-if value="{{ editHasWrap }}"><div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">How it will print · 55-column ruler</span><div class="ufm-host ufm-scroll" style="width:100%"><div class="ufm-ruler" style="background:var(--color-neutral-100);border:1px solid var(--color-divider);padding:6px 8px"><div style="white-space:pre;opacity:.55">{{ rulerTens }}</div><div style="white-space:pre;opacity:.55;border-bottom:1px solid var(--color-divider);margin-bottom:2px">{{ rulerOnes }}</div><sc-for list="{{ editWrap }}" as="w" hint-placeholder-count="2"><div style="display:grid;grid-template-columns:55ch 1fr;gap:8px;align-items:center"><span style="white-space:pre;color:{{ w.col }}">{{ w.t }}</span><span style="font:600 10px ui-monospace,Menlo,monospace;text-align:right;color:{{ w.col }};opacity:.85">{{ w.n }}</span></div></sc-for></div></div><span style="font-size:11px;opacity:.75">{{ editWrapNote }}</span></div></sc-if></sc-if>
+<div style="display:flex;gap:8px"><button class="btn btn-primary" onClick="{{ saveEdit }}">Save edit</button><button class="btn btn-secondary" onClick="{{ cancelEdit }}">Cancel</button></div>
+</div>
+</sc-if>
+
 <sc-if value="{{ itIsIna }}">
 <div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">Four re-listens · 2 models × 2 volume settings</span>
 <sc-for list="{{ itDecodes }}" as="d" hint-placeholder-count="4"><div style="display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;border-top:1px solid var(--color-divider);padding:6px 0;font-size:13px"><span style="font-size:11px;font-family:ui-monospace,Menlo,monospace;opacity:.75">{{ d.model }}<br>{{ d.gain }}</span><span style="display:flex;flex-wrap:wrap;gap:0 4px"><sc-for list="{{ d.toks }}" as="w" hint-placeholder-count="6"><span style="font-weight:{{ w.fw }};background:{{ w.bg }};color:{{ w.col }};text-decoration:{{ w.dec }}">{{ w.w }}</span></sc-for></span></div></sc-for>
@@ -366,15 +376,6 @@ After merge
               THE COURT:  … …</div><span style="font-size:12px;opacity:.7">Page 43 is outside the sample excerpt, so the merged text is not shown here.</span></sc-if></div>
 </sc-if>
 
-<sc-if value="{{ editing }}">
-<div style="display:flex;flex-direction:column;gap:8px;border:2px solid var(--color-text);padding:10px">
-<sc-if value="{{ editIsSpk }}"><div class="field"><label>Speaker</label><select class="input" value="{{ editSpk }}" onChange="{{ onEditSpk }}"><sc-for list="{{ spkOptions }}" as="o" hint-placeholder-count="8"><option value="{{ o }}">{{ o }}</option></sc-for></select></div></sc-if>
-<sc-if value="{{ editIsText }}"><div class="field"><label>Text (re-wrapped to 55 characters on save)</label><textarea class="input ufm-snippet" value="{{ editText }}" onChange="{{ onEditText }}"></textarea></div>
-<sc-if value="{{ editHasWrap }}"><div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">How it will print · 55-column ruler</span><div class="ufm-scroll"><div class="ufm-snippet" style="font-size:11.5px;line-height:1.5;background:var(--color-neutral-100);border:1px solid var(--color-divider);padding:6px 8px;width:max-content"><div style="white-space:pre;opacity:.5">{{ rulerTens }}</div><div style="white-space:pre;opacity:.5;border-bottom:1px solid var(--color-divider)">{{ rulerOnes }}</div><sc-for list="{{ editWrap }}" as="w" hint-placeholder-count="2"><div style="display:flex;gap:10px"><span style="white-space:pre;color:{{ w.col }}">{{ w.t }}</span><span style="font:600 10px ui-monospace,Menlo,monospace;color:{{ w.col }};opacity:.8">{{ w.n }}</span></div></sc-for></div></div><span style="font-size:11px;opacity:.75">{{ editWrapNote }}</span></div></sc-if></sc-if>
-<div style="display:flex;gap:8px"><button class="btn btn-primary" onClick="{{ saveEdit }}">Save edit</button><button class="btn btn-secondary" onClick="{{ cancelEdit }}">Cancel</button></div>
-</div>
-</sc-if>
-
 <sc-if value="{{ itPending }}">
 <div style="display:flex;flex-direction:column;gap:8px;border-top:2px solid var(--color-divider);padding-top:12px">
 <sc-if value="{{ itLocked }}"><div style="font-size:12px;color:var(--color-accent-800);background:var(--color-accent-100);padding:6px 8px">Play the clip first. Decisions on audio evidence unlock after you listen.</div></sc-if>
@@ -394,8 +395,8 @@ After merge
 <button class="btn btn-secondary" onClick="{{ lnPlay }}" style="justify-content:flex-start">▶ Play this turn from {{ lnStart }}</button>
 <sc-if value="{{ lnEditable }}">
 <sc-if value="{{ lnIsS }}"><div class="field"><label>Speaker</label><select class="input" value="{{ editSpk }}" onChange="{{ onEditSpk }}"><sc-for list="{{ spkOptions }}" as="o" hint-placeholder-count="8"><option value="{{ o }}">{{ o }}</option></sc-for></select></div></sc-if>
-<div class="field"><label>Turn text · word for word</label><textarea id="ps-turn" class="input ufm-snippet" style="min-height:120px" value="{{ editText }}" onChange="{{ onEditText }}"></textarea></div>
-<div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">How it will print · 55-column ruler</span><div class="ufm-scroll"><div class="ufm-snippet" style="font-size:11.5px;line-height:1.5;background:var(--color-neutral-100);border:1px solid var(--color-divider);padding:6px 8px;width:max-content"><div style="white-space:pre;opacity:.5">{{ rulerTens }}</div><div style="white-space:pre;opacity:.5;border-bottom:1px solid var(--color-divider)">{{ rulerOnes }}</div><sc-for list="{{ lnWrap }}" as="w" hint-placeholder-count="2"><div style="display:flex;gap:10px"><span style="white-space:pre;color:{{ w.col }}">{{ w.t }}</span><span style="font:600 10px ui-monospace,Menlo,monospace;color:{{ w.col }};opacity:.8">{{ w.n }}</span></div></sc-for></div></div></div>
+<div class="field"><label>Turn text · word for word</label><textarea id="ps-turn" class="input ufm-snippet" style="min-height:90px" value="{{ editText }}" onChange="{{ onEditText }}"></textarea></div>
+<div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:10px;letter-spacing:.1em;text-transform:uppercase;opacity:.6">How it will print · 55-column ruler</span><div class="ufm-host ufm-scroll" style="width:100%"><div class="ufm-ruler" style="background:var(--color-neutral-100);border:1px solid var(--color-divider);padding:6px 8px"><div style="white-space:pre;opacity:.55">{{ rulerTens }}</div><div style="white-space:pre;opacity:.55;border-bottom:1px solid var(--color-divider);margin-bottom:2px">{{ rulerOnes }}</div><sc-for list="{{ lnWrap }}" as="w" hint-placeholder-count="2"><div style="display:grid;grid-template-columns:55ch 1fr;gap:8px;align-items:center"><span style="white-space:pre;color:{{ w.col }}">{{ w.t }}</span><span style="font:600 10px ui-monospace,Menlo,monospace;text-align:right;color:{{ w.col }};opacity:.85">{{ w.n }}</span></div></sc-for></div></div></div>
 <div style="font-size:12px;opacity:.75">{{ lnPreview }}</div>
 <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-primary" onClick="{{ lnSave }}">Save edit</button><button class="btn btn-secondary" onClick="{{ lnSplit }}">Split at cursor</button><button class="btn btn-secondary" onClick="{{ lnMerge }}">Merge with previous</button></div>
 <div style="font-size:11px;opacity:.65">Protected disfluencies (uh-huh, uh-uh, mm-hmm…) are never changed by the machine. Your edits are logged with before/after.</div>
@@ -505,7 +506,7 @@ After merge
 <div style="position:absolute;top:0;bottom:0;right:0;width:{{ recR }};background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--color-bg) 70%,transparent) 0 4px,transparent 4px 8px)"></div>
 <div title="Drag to move the record start" style="position:absolute;top:-4px;bottom:0;left:{{ recL }};width:2px;background:var(--color-accent);cursor:ew-resize"><span style="position:absolute;top:0;left:2px;font:800 9px var(--font-body);background:var(--color-accent);color:var(--color-bg);padding:0 3px;white-space:nowrap">START</span></div>
 <div title="Drag to move the record end" style="position:absolute;top:-4px;bottom:0;right:{{ recR }};width:2px;background:var(--color-accent);cursor:ew-resize"><span style="position:absolute;top:0;right:2px;font:800 9px var(--font-body);background:var(--color-accent);color:var(--color-bg);padding:0 3px;white-space:nowrap">END</span></div>
-<sc-for list="{{ ticks }}" as="k" hint-placeholder-count="8"><span title="{{ k.id }}" style="position:absolute;bottom:0;left:{{ k.l }};width:3px;height:10px;background:{{ k.c }}"></span></sc-for>
+<sc-for list="{{ ticks }}" as="k" hint-placeholder-count="8"><span title="{{ k.id }}" style="position:absolute;bottom:0;left:{{ k.l }};width:{{ k.w }};height:{{ k.h }};background:{{ k.c }};opacity:{{ k.op }};z-index:{{ k.z }}"></span></sc-for>
 <div style="position:absolute;top:-6px;bottom:-2px;left:{{ playL }};width:2px;background:var(--color-text)"></div>
 <sc-if value="{{ hoverShow }}"><div style="position:absolute;top:0;bottom:0;left:{{ hoverL }};width:1px;background:var(--color-text);opacity:.5;pointer-events:none"></div><div class="wave-tip" style="left:{{ hoverL }}">{{ hoverLabel }}</div></sc-if>
 </div>
@@ -1291,7 +1292,7 @@ class Component extends DCLogic {
   if(!this._wave){this._wave=Array.from({length:180},(_,i)=>Math.abs(Math.sin(i*0.37)*Math.cos(i*0.113)+0.25*Math.sin(i*1.7)));}
   V.wave=this._wave.map((v,i)=>{const t=i/180*LEN;const inR=t>=S.recStart&&t<=S.recEnd;return{h:(18+Math.min(1,v)*78)+'%',c:t<=S.t?(inR?'var(--color-text)':'var(--color-neutral-500)'):(inR?'var(--color-neutral-500)':'var(--color-neutral-300)')};});
   V.recL=(S.recStart/LEN*100)+'%';V.recR=((LEN-S.recEnd)/LEN*100)+'%';V.playL=(S.t/LEN*100)+'%';
-  V.ticks=S.items.filter(x=>x.t0!=null).map(x=>({id:x.id,l:(x.t0/LEN*100)+'%',c:x.decided?'var(--color-text)':'var(--color-accent)'}));
+  V.ticks=S.items.filter(x=>x.t0!=null).map(x=>{const on=cur&&x.id===cur.id;return{id:x.id,l:(x.t0/LEN*100)+'%',c:x.decided?'var(--color-text)':'var(--color-accent)',w:on?'3px':'2px',h:on?'18px':'8px',op:on?1:0.7,z:on?2:1};});
   V.tSec=Math.round(S.t);
   const wv=e=>{const r=e.currentTarget.getBoundingClientRect();const x=Math.max(0,Math.min(r.width,e.clientX-r.left));return{x,w:r.width,t:x/r.width*LEN};};
   V.waveDown=e=>{const {x,w,t}=wv(e);const sx=S.recStart/LEN*w,ex=S.recEnd/LEN*w;const kind=Math.abs(x-sx)<=7?'start':Math.abs(x-ex)<=7?'end':'seek';
