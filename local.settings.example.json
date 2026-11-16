@@ -1,0 +1,10 @@
+{
+ "_note": "Copy to local.settings.json and fill in. local.settings.json is never committed. Forward slashes are fine on Windows.",
+ "court_reporting_root": "C:/path/to/COURT REPORTING",
+ "pipeline_python": "C:/Users/you/.court-pipeline/venv/Scripts/python.exe",
+ "jobs_root": "C:/path/to/jobs",
+ "data_root": "C:/path/to/workspace",
+ "delivery_dir": "C:/path/to/delivery-folder",
+ "reference_job": "C:/path/to/a/real/job.json  (optional; regression check only)",
+ "reference_expect": {"pages": 0, "check_problems": 0, "text_sha256": ""}
+}

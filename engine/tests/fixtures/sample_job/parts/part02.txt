@@ -1,0 +1,10 @@
+A: Uh, my boss' name is (inaudible).  He's a finance director.
+T: Your Honor, may I approach the witness?
+C: You may.
+P: (Pause in proceedings)
+Q: Mr. Doe, I'm handing you what's been marked as Defendant's Exhibit 1.  Do you recognize it?
+A: Yes, sir.  It's a letter from our pastor.
+T: Your Honor, we offer Defendant's Exhibit 1.
+U: Absolutely.
+DEO: 1
+MARK: adjourn

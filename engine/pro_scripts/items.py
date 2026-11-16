@@ -1,0 +1,279 @@
+"""Review items: every place a person has to decide something.
+
+Built from the pipeline's machine-readable outputs:
+    review/recover_out.json   -> inaudible   (4 decodes; words proposed only where >= 2 agree)
+    review/gaps_out.json      -> gap         (speech found in a silence the first pass skipped)
+    review/speaker_audit.json -> speaker     (NAME / MAYBE / CHECK / NOLOC)
+    review/findcall.json      -> record      (confirm where the record starts and ends)
+    work/checks.json          -> checks      (not decisions: they clear when the build is clean)
+
+Items are merged on every refresh by a stable key, so decisions survive re-running a stage.
+A proposal is only ever a proposal: it changes nothing until apply.apply_decision() records a
+person's decision.
+"""
+import os
+import re
+from collections import Counter
+
+from .parts import read_parts, PROTECTED
+from .store import JobFiles, now_iso, read_json, write_json
+
+PREFIX = {"inaudible": "INA", "gap": "GAP", "speaker": "SPK", "record": "REC", "name": "NAM"}
+INAUDIBLE = re.compile(r"\(inaudible[^)]*\)", re.I)
+TOK = re.compile(r"[A-Za-z0-9']+(?:-[A-Za-z0-9']+)*")   # keeps "uh-huh", "20-plus" whole
+MIN_AGREE = 2   # PROCESS.md standard 3: a word goes in only when at least two decodes agree
+
+
+def _norm(tokens):
+    return [t.lower().replace("’", "'") for t in tokens]
+
+
+def decode_text(d):
+    return " ".join(s["text"] for s in d.get("segments", [])) if d.get("segments") is not None else d.get("text", "")
+
+
+def _find(seq, sub, start=0):
+    if not sub:
+        return start
+    for i in range(start, len(seq) - len(sub) + 1):
+        if seq[i:i + len(sub)] == sub:
+            return i
+    return -1
+
+
+def fill_from_decode(decode, before, after, n=3):
+    """Words a decode puts between the last n words before the hole and the first n after it.
+    Shrinks the anchors if a full anchor is not found.  Returns (fill_words or None, anchored)."""
+    words = TOK.findall(decode)
+    low = _norm(words)
+    for k in range(min(n, len(before)), -1, -1):
+        b = _norm(before[len(before) - k:]) if k else []
+        i = _find(low, b) if b else 0
+        if i < 0:
+            continue
+        s = i + len(b)
+        for j in range(min(n, len(after)), -1, -1):
+            a = _norm(after[:j]) if j else []
+            if not a:
+                if not b:
+                    return None, False          # no anchors at all: cannot place the words
+                return words[s:s + 8] or None, True
+            e = _find(low, a, s)
+            if e >= 0:
+                return words[s:e], True
+    return None, False
+
+
+def propose_fill(line_text, occurrence, decodes, prev_text="", next_text=""):
+    """-> {"fill", "agree", "of", "candidates": [[fill, count]], "per_decode": [...]}.
+    `fill` is None unless at least MIN_AGREE decodes give exactly the same words."""
+    hits = list(INAUDIBLE.finditer(line_text))
+    h = hits[occurrence]
+    before = TOK.findall(line_text[:h.start()])
+    after = TOK.findall(line_text[h.end():])
+    if not before:
+        before = TOK.findall(prev_text)
+    if not after:
+        after = TOK.findall(next_text)
+    per, votes = [], Counter()
+    for d in decodes:
+        words, _ = fill_from_decode(decode_text(d), before, after)
+        key = " ".join(_norm(words)) if words else ""
+        per.append({"model": d["model"], "gain": d["gain"], "fill": " ".join(words) if words else ""})
+        if key:
+            votes[key] += 1
+    cands = votes.most_common()
+    best = cands[0] if cands else ("", 0)
+    fill = None
+    if best[1] >= MIN_AGREE:
+        # keep the original casing/punctuation from the first decode that produced it
+        fill = next(p["fill"] for p in per if " ".join(_norm(p["fill"].split())) == best[0])
+        squashed = re.sub(r"[^a-z]", "", fill.lower())
+        if any(t.replace("-", "") in squashed for t in PROTECTED):
+            fill = None   # never propose protected disfluencies (G2), however a decoder spells them
+    return {"fill": fill, "agree": best[1], "of": len(decodes), "candidates": [[k, c] for k, c in cands],
+            "per_decode": per}
+
+
+# --------------------------------------------------------------------------- builders
+def _neighbors(parts):
+    spoken = [p for p in parts if p["code"] not in {"X", "B", "N", "S", "SW", "WIT", "EO", "EA", "DEO", "DEA", "MARK"}]
+    idx = {p["id"]: i for i, p in enumerate(spoken)}
+    return spoken, idx
+
+
+def inaudible_items(files, parts):
+    rec = read_json(os.path.join(files.review_dir(), "recover_out.json"))
+    if not rec:
+        return []
+    spoken, idx = _neighbors(parts)
+    by_id = {p["id"]: p for p in parts}
+    out = []
+    for clip in rec["clips"]:
+        for ref in clip["refs"]:
+            lid = ref.get("line_id")
+            if not lid:
+                continue
+            cur = by_id.get(lid)
+            text = cur["text"] if cur else ref.get("text", "")
+            occ = int(ref.get("occurrence", 0))
+            i = idx.get(lid)
+            prev_t = spoken[i - 1]["text"] if i not in (None, 0) else ""
+            next_t = spoken[i + 1]["text"] if i is not None and i + 1 < len(spoken) else ""
+            stale = not cur or len(INAUDIBLE.findall(text)) <= occ
+            prop = None if stale else propose_fill(text, occ, clip["decodes"], prev_t, next_t)
+            out.append({
+                "kind": "inaudible", "key": "ina|%s|%d" % (ref.get("text", text), occ),
+                "line_id": lid, "line_raw": cur["raw"] if cur else None, "occurrence": occ,
+                "clip": [clip["t0"], clip["t1"]], "t_est": ref.get("t_est"),
+                "evidence": {"decodes": [{"model": d["model"], "gain": d["gain"], "text": decode_text(d)}
+                                         for d in clip["decodes"]], "agreement": prop},
+                "proposal": ({"op": "fill", "fill": prop["fill"], "occurrence": occ}
+                             if prop and prop["fill"] else None),
+                "stale": stale,
+            })
+    return out
+
+
+def gap_items(files, parts, alignment):
+    g = read_json(os.path.join(files.review_dir(), "gaps_out.json"))
+    if not g:
+        return []
+    out = []
+    for gap in g["gaps"]:
+        segs = [s for d in gap["decodes"] for s in d.get("segments", []) if TOK.search(s["text"])]
+        found = " ".join(s["text"] for s in segs).strip()
+        anchor = None
+        for u in alignment or []:
+            if u["end"] is not None and u["end"] <= gap["t0"] + 1.5:
+                anchor = u
+        out.append({
+            "kind": "gap", "key": "gap|%.1f|%.1f" % (gap["t0"], gap["t1"]),
+            "clip": [gap["t0"], gap["t1"]], "line_id": anchor["id"] if anchor else None,
+            "line_raw": None, "found": found,
+            "evidence": {"decodes": [{"model": d["model"], "gain": d["gain"], "text": decode_text(d)}
+                                     for d in gap["decodes"]]},
+            "proposal": ({"op": "insert", "after": anchor["id"], "code": "U", "text": found}
+                         if found and anchor else None),
+        })
+    return out
+
+
+def speaker_items(files, parts, job):
+    s = read_json(os.path.join(files.review_dir(), "speaker_audit.json"))
+    if not s:
+        return [], None
+    labels = set(job.get("labels", {})) | {"C", "W", "D", "U", "K", "R", "BF", "V"}
+    label_for = job.get("speakers", {}).get("label_for", {})
+    by_id = {p["id"]: p for p in parts}
+    out = []
+    for it in s["items"]:
+        cur = by_id.get(it["line_id"])
+        target = label_for.get(it["suggested"], it["suggested"]) if it.get("suggested") else None
+        can = bool(cur and target in labels and target != "U" and cur["code"] in labels | {"U"})
+        out.append({
+            "kind": "speaker", "subkind": it["kind"],
+            "key": "spk|%s|%s|%s" % (it["kind"], it["line_id"], it["text"]),
+            "line_id": it["line_id"], "line_raw": cur["raw"] if cur else None,
+            "clip": it.get("span"), "current": it["current"], "suggested": target,
+            "suggested_name": it.get("suggested_name"),
+            "evidence": {k: it.get(k) for k in ("scores", "margin", "own_score", "slice_share")},
+            "proposal": {"op": "relabel", "code": target} if can and it["kind"] in ("NAME", "MAYBE", "CHECK") else None,
+        })
+    return out, {"thresholds": s["thresholds"], "prints": s["prints"], "self_test": s["self_test"]}
+
+
+def record_item(files):
+    f = read_json(os.path.join(files.review_dir(), "findcall.json"))
+    if not f:
+        return []
+    c = f["candidates"]
+    return [{"kind": "record", "key": "rec|findcall", "line_id": None, "line_raw": None,
+             "evidence": {"starts": sorted([x for x in c if x["kind"] == "start"], key=lambda x: -x["score"]),
+                          "ends": sorted([x for x in c if x["kind"] == "end"], key=lambda x: -x["score"])},
+             "proposal": _record_proposal(c)}]
+
+
+def _record_proposal(c):
+    st = [x for x in c if x["kind"] == "start"]
+    en = [x for x in c if x["kind"] == "end"]
+    if not st:
+        return None
+    s = max(st, key=lambda x: (x["score"], -x["time"]))
+    after = [x for x in en if x["time"] > s["time"]]
+    e = max(after, key=lambda x: (x["score"], x["time"])) if after else None
+    return {"op": "record", "start": s["time"], "end": e["end_time"] if e else None}
+
+
+# --------------------------------------------------------------------------- the item file
+def load(files):
+    return read_json(files.items, {"items": [], "counters": {}, "checks": [], "speaker_meta": None})
+
+
+def save(files, data):
+    write_json(files.items, data)
+
+
+def refresh(job_path):
+    """Rebuild proposals from the latest pipeline outputs and merge with existing decisions."""
+    files = JobFiles(job_path)
+    job = files.pipeline_job()
+    parts = read_parts(files.parts_dir())
+    alignment = read_json(os.path.join(files.work_dir(), "alignment.json"), [])
+    data = load(files)
+    spk, meta = speaker_items(files, parts, job)
+    fresh = record_item(files) + inaudible_items(files, parts) + gap_items(files, parts, alignment) + spk
+    existing = {it["key"]: it for it in data["items"]}
+    seen = set()
+    for f in fresh:
+        seen.add(f["key"])
+        old = existing.get(f["key"])
+        if old:
+            if old["status"] == "pending":
+                old.update({k: v for k, v in f.items() if k != "key"})
+            continue
+        n = data["counters"].get(f["kind"], 0) + 1
+        data["counters"][f["kind"]] = n
+        f.update(id="%s-%03d" % (PREFIX[f["kind"]], n), status="pending", created_at=now_iso(),
+                 decided_by=None, decided_at=None, decision=None)
+        data["items"].append(f)
+    for it in data["items"]:
+        if it["status"] == "pending" and it["key"] not in seen:
+            it["status"] = "superseded"
+    checks = read_json(os.path.join(files.work_dir(), "checks.json"))
+    data["checks"] = checks["items"] if checks else []
+    data["checks_built_from"] = None
+    data["speaker_meta"] = meta
+    save(files, data)
+    return data
+
+
+def apply_remap(files, remap):
+    if not remap:
+        return
+    data = load(files)
+    for it in data["items"]:
+        for k in ("line_id",):
+            if it.get(k) in remap:
+                it[k] = remap[it[k]]
+        if it.get("proposal") and it["proposal"].get("after") in remap:
+            it["proposal"]["after"] = remap[it["proposal"]["after"]]
+    save(files, data)
+
+
+def mark_decided(files, item_id, status, who, decision):
+    data = load(files)
+    for it in data["items"]:
+        if it["id"] == item_id:
+            it.update(status=status, decided_by=who, decided_at=now_iso(), decision=decision)
+            save(files, data)
+            return it
+    raise KeyError(item_id)
+
+
+def counts(data):
+    c = Counter(it["kind"] for it in data["items"] if it["status"] == "pending")
+    blocking = sum(1 for x in data.get("checks", []) if x.get("blocking"))
+    return {"inaudible": c["inaudible"], "gaps": c["gap"], "speakers": c["speaker"], "names": c["name"],
+            "record": c["record"], "checks_blocking": blocking,
+            "checks_advisory": sum(1 for x in data.get("checks", []) if not x.get("blocking"))}

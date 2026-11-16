@@ -1,0 +1,33 @@
+{
+ "job_id": "fixture_doe_2025-07-10_bond",
+ "case": "State v. Jordan Avery Doe, Cause No. 99001-A",
+ "audio": "",
+ "asr_prompt": "Bond hearing. Judge Lane, Ms. Reyes, Ms. Whitfield, Mr. Grant, Kevin Doe, State of Texas versus Jordan Doe, Number 99001-A.",
+ "body_minutes": [
+  12.6,
+  87.3
+ ],
+ "out_docx": "",
+ "allow_placeholders": [
+  "[________]",
+  "[____]"
+ ],
+ "labels": {
+  "T": "MR. GRANT:",
+  "M": "MS. REYES:"
+ },
+ "speakers": {
+  "names": {
+   "C": "Judge",
+   "T": "Grant",
+   "M": "Reyes"
+  },
+  "label_for": {},
+  "refs": {}
+ },
+ "front": {
+  "1": "                  CAUSE NO. 99001-A",
+  "2": "                      VOLUME 1"
+ },
+ "cert": {}
+}

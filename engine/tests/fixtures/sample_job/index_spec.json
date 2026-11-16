@@ -1,0 +1,26 @@
+{
+ "vol": "1",
+ "date": "July 10th, 2025",
+ "witnesses": [
+  {
+   "key": "KEVIN",
+   "first": "Kevin",
+   "last": "Doe"
+  }
+ ],
+ "items": [
+  [
+   "Proceedings Concluded",
+   "adjourn"
+  ]
+ ],
+ "def": [
+  {
+   "label": "1",
+   "desc": "Character letter (pastor)",
+   "nums": [
+    1
+   ]
+  }
+ ]
+}

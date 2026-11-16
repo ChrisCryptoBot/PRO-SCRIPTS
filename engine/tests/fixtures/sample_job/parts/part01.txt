@@ -1,0 +1,37 @@
+// Fictional fixture: State v. Jordan Doe (design_reference). Renders to sample_ufm_page.txt pages 5-7.
+N:                   P-R-O-C-E-E-D-I-N-G-S:
+N:
+N:                          (July 10th, 2025)
+N:
+C: Okay.  This next matter this afternoon is Number 99001-A, State of Texas versus -- I believe that's Jordan --
+T: That's right.
+C: -- Doe.  Counsel, please identify who you are and who you represent, please.
+M: Yes, Your Honor.  Marisol Reyes and Dana Whitfield here on behalf of the State of Texas.
+T: Thomas Grant, representing Mr. Doe, Your Honor.
+C: All right.  As I understand it, the matter before the Court is a motion to set reasonable bond filed on behalf of the defendant.  Is that what we're going to hear, Counsel?
+T: That is correct, Your Honor.
+C: Is that your understanding?
+M: That's my understanding, Your Honor.
+C: All right.  Mr. Grant, it's your motion.  Do you have a witness?
+T: Yes, Your Honor.  The defense calls Kevin Doe.
+C: Raise your right hand, sir.
+S: KEVIN
+N:
+N:                         KEVIN DOE,
+N:having been first duly sworn, testified as follows:
+X: DIRECT EXAMINATION
+B: BY MR. GRANT:
+WIT: KEVIN
+Q: Mr. Doe, where did you grow up?
+A: 1300 Sample Street, a neighborhood, pretty much two, three blocks over.
+Q: Okay.  And is that in Sampleton?
+A: Yes, sir.
+Q: All right.  And is that where you've lived your entire life?
+A: Yes, sir.  It's been pretty much 20-plus years until I left my mom's house.
+Q: Now, where do you work at this time?
+A: I work for a nonprofit in Sampleton.
+Q: And how long have you worked there?
+A: I just made six years on July 1st.
+Q: And what's your position there?
+A: I'm a finance associate.
+Q: And who oversees what you're working on?
