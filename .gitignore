@@ -1,0 +1,30 @@
+# Never commit client material or anything derived from it
+*.mp3
+*.wav
+*.m4a
+*.ftr
+*.trm
+*.docx
+*.pdf
+*.rtf
+_CASE_DATA_FROM_TOOL/
+ASSIGNMENTS/
+local.settings.json
+*.local.json
+verify/
+
+# Environments and dependencies
+.venv/
+venv/
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+.vite/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+desktop.ini
