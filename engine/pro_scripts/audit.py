@@ -10,7 +10,7 @@ ACTIONS = {"proposed", "accepted", "rejected", "edited", "kept", "relabeled", "s
            "inserted", "deleted", "dropped_by_guardrail", "stage_run", "built", "delivered",
            "record_marked", "index_written", "front_matter_written", "reverted", "imported",
            "invoice_issued", "invoice_paid", "comment", "drafted", "smart_cleanup", "attachment_added",
-           "gate_override", "stage_retry"}
+           "gate_override", "stage_retry", "names_prompt"}
 
 
 def log(files, job_id, action, *, reviewer, item_id=None, line_id=None, before=None, after=None,

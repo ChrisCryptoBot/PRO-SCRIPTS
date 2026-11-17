@@ -1133,6 +1133,7 @@ export const App: React.FC = () => {
                 onRefreshJobs={loadGlobal}
                 onToast={showToast}
                 onGoCalendar={() => setScreen('calendar')}
+                onOpenSettings={() => setScreen('settings')}
               />
             ) : screen === 'calendar' ? (
               <CalendarScreen

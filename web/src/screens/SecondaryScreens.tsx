@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { WatchFolderSettings } from '../components/WatchFolder';
 import {
   Check,
   ChevronDown,
@@ -410,6 +411,8 @@ export const SettingsScreen: React.FC<{
           </button>
         </div>
       </form>
+
+      <WatchFolderSettings onToast={onToast} />
 
       <div className="ps-section-hair" style={{ paddingTop: 10 }}>
         <button

@@ -62,7 +62,7 @@ When something goes wrong the app stops, says so in plain words, and hands the s
 | Cloud wallet | Scripted lifecycle (sign-up, top-up, reserve, settle, replay, abuse cases): no double charge. Simulated providers only. |
 | Local hardening | Only local host names served; audio uploads limited to audio types; bad uploads return a clear 400. |
 | Windows long paths | Run log names capped; a run that cannot start is closed as failed, never left "queued". Interrupted runs are closed at startup. |
-| Tests | Engine 139, cloud 5, web 37, plus `tsc -b` and `vite build`: all pass. (Updated Phase 3.) |
+| Tests | Engine 187, cloud 5, web 48, plus `tsc -b` and `vite build`: all pass. (Updated Phase 4.) |
 
 ### Known caveats
 
@@ -500,8 +500,8 @@ Status: **NOT STARTED.**
 
 | ID | Item | Priority | Status |
 |---|---|---|---|
-| **E-1** | Watch-folder inbox: drop a file, a job is created, the chain starts; case details read from file and folder names where possible; duplicates and half-copied files handled | Must | NOT STARTED |
-| **E-2** | Automated, **editable** recognizer prompt: built automatically from the job, case papers, per-case glossary and a court directory; ranked, with a visible cut line; editable "Expected names" panel with sources, pins, spellings and variants; exact prompt stored with the job; measured prompt-on vs prompt-off | Must | PARTIAL: names feed a fixed prompt template in several places; UI editing unconfirmed; no document reading, ranking or reuse across hearings |
+| **E-1** | Watch-folder inbox: drop a file, a job is created, the chain starts; case details read from file and folder names where possible; duplicates and half-copied files handled | Must | DONE (2026-11-17): `pro_scripts/inbox.py`; off until a person sets a folder in Settings; waits until a file stops changing; same recording never makes two jobs (content hash); non-audio skipped with a note; unreadable audio fails closed; the inbox is never written to unless "move processed files" is turned on; every event in `inbox_log.jsonl`; Jobs-screen indicator. Verified live with real WAV files; MP3, M4A and the other types are checked by file header only and were not tried with real files. Starting the REST of the chain unattended is E-3 |
+| **E-2** | Automated, **editable** recognizer prompt: built automatically from the job, case papers, per-case glossary and a court directory; ranked, with a visible cut line; editable "Expected names" panel with sources, pins, spellings and variants; exact prompt stored with the job; measured prompt-on vs prompt-off | Must | PARTIAL (2026-11-17): `pro_scripts/names_prompt.py` is now the one place the prompt is built (the 4 old places call it); sources: job, case papers, case glossary, court directory; ranked; cut line; editable Expected names panel (add, remove, reorder, pin, respell, variants; the reporter's edits win and survive refreshes); exact prompt stored on the job and in the audit log; first-pass double spellings offered as suggestions only; engine hook to turn the prompt off and on for the gold set. **Not done:** the prompt is not written into the review notes (the build makes that file and would overwrite it); token counts are a cautious estimate (no tokenizer in the app environment); the court directory has an API but no screen to edit it; spoken variants are stored but not yet used by the name check |
 | **E-3** | Whole chain unattended: sweep, inaudible recovery, heard-but-not-drafted and name verification run automatically; the system stops only where a person must decide | Must | PARTIAL: transcribe, find call, draft, align, speakers are automatic |
 | **E-4** | Speed: GPU auto-detect and use, parallel windows, batched re-decodes, caching; plain message on CPU fallback | Must | NOT STARTED: CPU `int8`, 4 threads today |
 | **E-5** | Cascade: fast first pass; larger model re-decode only on low-confidence spots; extra compute reported as "cost of doubt" | Should | NOT STARTED |

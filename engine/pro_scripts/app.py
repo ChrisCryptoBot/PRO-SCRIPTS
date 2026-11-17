@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
-from . import __version__, audio, audit, drafts, exports, frontmatter, indexspec, items as items_mod, jobs, smart_draft, workspace
+from . import __version__, audio, audit, drafts, exports, frontmatter, inbox, indexspec, items as items_mod, jobs, names_prompt, smart_draft, workspace
 from .apply import Conflict
 from .config import APP_DIR, BuilderNotFoundError, PipelineNotFoundError, load_settings
 from .pages import render_pages
@@ -35,7 +35,9 @@ REG = jobs.Registry(S)
 async def _lifespan(_app):
     BROKER.loop = asyncio.get_running_loop()
     RUNNER.recover_interrupted([j["path"] for j in REG.all().values() if os.path.exists(j["path"])])
+    INBOX.start()                      # E-1: does nothing until a person turns the watch folder on
     yield
+    INBOX.stop()
 
 
 app = FastAPI(title="Pro Scripts engine", version=__version__, lifespan=_lifespan)
@@ -139,6 +141,15 @@ def _on_finished(job_path, stage, run_id, status):
 
 
 RUNNER = Runner(S, publish=BROKER.publish, on_finished=_on_finished)
+
+
+def _inbox_start_chain(job_path, who):
+    """A recording dropped in the watch folder: start transcription; the rest of the chain follows by itself."""
+    model = workspace.get_workspace(S).get("default_whisper_model") or "medium.en"
+    return RUNNER.enqueue(job_path, "transcribe", who, ["--model", model])
+
+
+INBOX = inbox.Inbox(S, REG, _inbox_start_chain, publish=BROKER.publish)
 
 
 @app.get("/api/events")
@@ -723,18 +734,13 @@ async def upload_attachment(
             rec = read_json(files.record, rec)
             rec["attachments"] = atts
         else:
-            extracted_names = smart_draft.extract_proper_nouns_from_text(txt)
-            if extracted_names:
-                cur_names = list(rec.get("expected_names") or [])
-                for nm in extracted_names:
-                    if nm not in cur_names:
-                        cur_names.append(nm)
-                rec["expected_names"] = cur_names
-                pj = files.pipeline_job()
-                pj["asr_prompt"] = "Court hearing. %s." % ", ".join(cur_names)
-                write_json(files.job_path, pj)
+            extracted_names = [n["name"] for n in names_prompt.extract_from_papers(txt)["names"]]
 
     write_json(files.record, rec)
+    if extracted_names:
+        # the paper is one source of the recognizer's expected names; the reporter can edit the result
+        case, directory = workspace.names_context(S, REG, p)
+        names_prompt.rebuild(p, who_clean, "case paper added: %s" % safe_base, case=case, directory=directory)
     audit.log(
         files,
         files.pipeline_job()["job_id"],
@@ -750,6 +756,123 @@ async def upload_attachment(
         "extracted_names": extracted_names,
         "upgrade": upgrade_info,
     }
+
+
+# --------------------------------------------------------------------------- watch folder (E-1)
+@app.get("/api/inbox")
+def get_inbox():
+    return INBOX.status()
+
+
+class InboxBody(BaseModel):
+    who: str
+    folder: str = ""
+    enabled: bool = False
+    move_processed: bool = False
+
+
+@app.put("/api/inbox")
+def put_inbox(b: InboxBody):
+    need_who(b.who)
+    folder = os.path.normpath(b.folder.strip().strip('"')) if b.folder.strip() else ""
+    if b.enabled and not folder:
+        raise HTTPException(400, "Choose the folder to watch before turning the watch folder on.")
+    if folder and not os.path.isdir(folder):
+        raise HTTPException(400, "That folder could not be found on this PC. Check the path and try again.")
+    for own in (S.jobs_root, S.data_root, S.delivery_dir):
+        if folder and (os.path.normcase(os.path.abspath(folder)) == os.path.normcase(os.path.abspath(own))
+                       or os.path.normcase(os.path.abspath(folder)).startswith(os.path.normcase(os.path.abspath(own)) + os.sep)):
+            raise HTTPException(400, "The watch folder cannot be one of this app's own folders (jobs, workspace or "
+                                     "delivered). Choose a separate inbox folder.")
+    workspace.update_workspace(S, {"watch_folder": folder, "watch_enabled": bool(b.enabled and folder),
+                                   "watch_move_processed": bool(b.move_processed)})
+    return INBOX.status()
+
+
+@app.post("/api/inbox/scan")
+def scan_inbox():
+    """Look now instead of waiting for the next automatic pass."""
+    with INBOX._lock:
+        INBOX.scan_once()
+    return INBOX.status()
+
+
+# --------------------------------------------------------------------------- expected names (E-2)
+def _names_payload(p, ranked=None):
+    from . import stages as stages_mod
+    files = JobFiles(p)
+    last = next((r for r in reversed(stages_mod.runs(files)) if r.get("stage") == "transcribe"
+                 and r.get("asr_prompt_sha256") is not None), None)
+    texts = []
+    try:
+        texts = [str(x.get("text") or "") for x in drafts._asr_segments(files.pipeline_job())]
+    except Exception:
+        texts = []
+    out = names_prompt.payload(p, ranked=ranked, last_sent_sha=(last or {}).get("asr_prompt_sha256"), texts=texts)
+    out["transcribed_with_a_prompt"] = bool(last)
+    return out
+
+
+@app.get("/api/jobs/{job_id}/expected-names")
+def get_expected_names(job_id: str):
+    p = jp(job_id)
+    if not os.path.exists(JobFiles(p).p(names_prompt.STORE)):
+        case, directory = workspace.names_context(S, REG, p)
+        names_prompt.rebuild(p, "VeriKat Auto", "built automatically", case=case, directory=directory)
+    return _names_payload(p)
+
+
+class NameItem(BaseModel):
+    id: str | None = None
+    name: str
+    variants: list[str] = []
+    pinned: bool = False
+    role: str | None = None
+
+
+class NamesBody(BaseModel):
+    who: str
+    items: list[NameItem]
+    confirmed: bool = True
+
+
+@app.put("/api/jobs/{job_id}/expected-names")
+def put_expected_names(job_id: str, b: NamesBody):
+    p = jp(job_id)
+    who = need_who(b.who)
+    ranked = names_prompt.save_edits(p, [i.model_dump() for i in b.items], who, confirmed=b.confirmed)
+    return _names_payload(p, ranked=ranked)
+
+
+class NamesRefresh(BaseModel):
+    who: str
+    rerank: bool = False
+
+
+@app.post("/api/jobs/{job_id}/expected-names/refresh")
+def refresh_expected_names(job_id: str, b: NamesRefresh):
+    """Look again at the job, its papers, the case glossary and the court directory.  Only adds; never reorders or
+    removes what the reporter decided, unless they ask to rank again."""
+    p = jp(job_id)
+    who = need_who(b.who)
+    case, directory = workspace.names_context(S, REG, p)
+    ranked = names_prompt.rebuild(p, who, "re-ranked by the reporter's request" if b.rerank else "refreshed",
+                                  case=case, directory=directory, rerank=b.rerank)
+    return _names_payload(p, ranked=ranked)
+
+
+@app.get("/api/court-directory")
+def get_court_directory():
+    return {"entries": workspace.get_court_directory(S)}
+
+
+class DirectoryBody(BaseModel):
+    entries: list[dict]
+
+
+@app.put("/api/court-directory")
+def put_court_directory(b: DirectoryBody):
+    return {"entries": workspace.set_court_directory(S, b.entries)}
 
 
 class AutoTranscribeBody(BaseModel):

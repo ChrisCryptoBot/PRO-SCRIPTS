@@ -434,6 +434,9 @@ class Runner:
             if attempt == 1:
                 rec.update({"started_at": now_iso(), "started_ts": t0, "input_sha256": ih,
                             "log": os.path.relpath(log, files.dir)})
+                if stage == "transcribe":        # E-2: remember exactly which prompt this pass was given
+                    sent = files.pipeline_job().get("asr_prompt") or ""
+                    rec["asr_prompt_sha256"] = hashlib.sha256(sent.encode("utf-8")).hexdigest()
             append_jsonl(files.stages, rec)
             self.publish({"type": "stage_started", "job_id": job_id, "stage": stage, "run_id": run_id})
             last = None

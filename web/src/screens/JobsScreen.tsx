@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { InboxIndicator } from '../components/WatchFolder';
 import {
   Download,
   FolderOpen,
@@ -38,6 +39,7 @@ interface JobsScreenProps {
   ) => void;
   onOpenDeliver: (jobId: string) => void;
   onOpenImport: () => void;
+  onOpenSettings?: () => void;
   onOpenNew: () => void;
   onRefreshJobs: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -129,6 +131,7 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({
   onOpenWorkspace,
   onOpenDeliver,
   onOpenImport,
+  onOpenSettings,
   onOpenNew,
   onRefreshJobs,
   onToast,
@@ -376,6 +379,7 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({
 
   return (
     <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <InboxIndicator onOpenSettings={onOpenSettings} />
       {/* "UP NEXT" COMMAND CENTER */}
       <section
         aria-label="Up next queue"

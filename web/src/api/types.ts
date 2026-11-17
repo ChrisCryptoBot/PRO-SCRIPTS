@@ -440,6 +440,68 @@ export interface FrontMatterPreviewResponse {
   ending_pages?: Array<{ label: string; lines: string[] }>;
 }
 
+/** One name on a job's expected-names list (E-2). */
+export interface ExpectedNameEntry {
+  id: string;
+  name: string;
+  variants: string[];
+  sources: string[];
+  role: string;
+  pinned: boolean;
+  origin: 'auto' | 'reporter';
+  rank: number;
+  /** True when the name falls below the cut line and is not sent to the recognizer. */
+  below_line: boolean;
+  /** Plain words on why the name is on the list and where it ranks. */
+  reason: string;
+}
+
+export interface ExpectedNamesResponse {
+  entries: ExpectedNameEntry[];
+  prompt: {
+    text: string | null;
+    sent: string;
+    tokens: number | null;
+    base_tokens: number | null;
+    limit: number | null;
+    included: number | null;
+    total: number | null;
+    cut_index: number | null;
+    over_budget: boolean | null;
+    prompt_off: boolean;
+    how?: string;
+  };
+  confirmed: boolean;
+  confirmed_by?: string | null;
+  manual_order: boolean;
+  changed_since_transcription: boolean;
+  transcribed_with_a_prompt: boolean;
+  /** Names the first pass wrote two ways: offered, never added without a person. */
+  suggestions: Array<{ spellings: string[]; counts: number[] }>;
+  warning: string | null;
+}
+
+export interface InboxEvent {
+  at: string;
+  status: 'imported' | 'ignored' | 'failed' | 'duplicate';
+  file: string;
+  message: string;
+  job_id?: string | null;
+}
+
+export interface InboxStatus {
+  enabled: boolean;
+  folder: string;
+  folder_exists: boolean;
+  move_processed: boolean;
+  watching: boolean;
+  scanning: boolean;
+  last_scan_at: string | null;
+  waiting: number;
+  error: string | null;
+  recent: InboxEvent[];
+}
+
 export interface WorkspaceConfig {
   default_rate_per_page: number;
   human_finishing_rate: number;

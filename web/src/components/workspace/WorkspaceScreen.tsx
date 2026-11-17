@@ -19,6 +19,7 @@ import {
   Users,
   Download,
   Keyboard,
+  Pin,
 } from 'lucide-react';
 import { api, ApiError } from '../../api/client';
 import type {
@@ -53,6 +54,7 @@ import { FrontMatterTab } from './FrontMatterTab';
 import { IndexBuilderTab } from './IndexBuilderTab';
 import { SpeakerPicker, useRoster } from './SpeakerPicker';
 import { DraftIndicator, useEditDraft } from '../../lib/useEditDraft';
+import { ExpectedNamesPanel } from './ExpectedNamesPanel';
 
 type WsSubTab = 'transcript' | 'front' | 'index' | 'checks' | 'audit';
 type QueueFilter = 'open' | 'inaudible' | 'gap' | 'speaker' | 'name' | 'record' | 'decided';
@@ -291,6 +293,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
   } | null>(null);
   const [stageConfirm, setStageConfirm] = useState<StageRow | null>(null);
   const [rosterOpen, setRosterOpen] = useState(false);
+  const [namesOpen, setNamesOpen] = useState(false);
   const [rosterDrafts, setRosterDrafts] = useState<Record<string, string>>({});
   const [rosterBusy, setRosterBusy] = useState(false);
 
@@ -1102,6 +1105,15 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                 title="View and batch-rename extracted speaker labels"
               >
                 <Users size={13} /> Speakers ({Object.keys(roster.labels).length})
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setNamesOpen(true)}
+                title="The names the speech recognizer is told to expect: see, edit and pin them"
+              >
+                <Pin size={13} /> Expected names
               </button>
 
               <div className="ps-popover">
@@ -2537,6 +2549,21 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         }
       >
         <p style={{ margin: 0 }}>{protectedConfirm?.message}</p>
+      </Dialog>
+
+      {/* Expected names for the speech recognizer (E-2) */}
+      <Dialog
+        open={namesOpen}
+        onClose={() => setNamesOpen(false)}
+        title="Expected names for the speech recognizer"
+        width={760}
+        footer={
+          <button type="button" className="btn btn-secondary" onClick={() => setNamesOpen(false)}>
+            Close
+          </button>
+        }
+      >
+        {namesOpen && <ExpectedNamesPanel jobId={jobId} onToast={onToast} onChanged={() => onRefreshJobs?.()} />}
       </Dialog>
 
       {/* Batch-Rename Case Speaker Roster Dialog */}

@@ -90,11 +90,10 @@ def create_job(settings, reg, f, who):
         names = [n.strip() for n in re.split(r"[,;\n]+", raw_names) if n.strip()]
     else:
         names = [str(n).strip() for n in (raw_names or []) if str(n).strip()]
-    prompt = "Court hearing. %s%s, Your Honor." % (", ".join(names), (", Number " + f["cause"]) if f.get("cause") else "")
     case_title = (f.get("case_title") or f.get("case") or title or case).strip()
     if f.get("cause") and f["cause"] not in case_title:
         case_title = "%s, Cause No. %s" % (case_title, f["cause"])
-    pj = {"job_id": job_id, "case": case_title, "audio": audio_path, "asr_prompt": prompt,
+    pj = {"job_id": job_id, "case": case_title, "audio": audio_path, "asr_prompt": "",
           "jurisdiction": get_jurisdiction_rule(f.get("jurisdiction"))["id"],
           "proceeding_type": get_proceeding_rule(f.get("proceeding_type"))["id"],
           "margin_timestamps": bool(f.get("margin_timestamps", False)),
@@ -122,6 +121,9 @@ def create_job(settings, reg, f, who):
     write_json(files.record, rec)
     reg.add(job_id, jp, "created")
     audit.log(files, job_id, "imported", reviewer=who, after={"created": jd})
+    # the recognizer's expected-names prompt: built here from what is known, editable by the reporter afterwards
+    from . import names_prompt, workspace
+    names_prompt.set_job_names(jp, names, "VeriKat Auto", directory=workspace.get_court_directory(settings))
     return jp
 
 
@@ -832,10 +834,6 @@ def update_record_meta(job_path, patch, who):
         if k in (patch or {}):
             pj[k] = rec[k]
             pj_dirty = True
-    if "expected_names" in (patch or {}):
-        names = [str(n).strip() for n in (rec.get("expected_names") or []) if str(n).strip()]
-        pj["asr_prompt"] = "Court hearing. %s, Your Honor." % ", ".join(names) if names else pj.get("asr_prompt", "")
-        pj_dirty = True
     if pj_dirty:
         write_json(files.job_path, pj)
     # Sync front_matter.json if present so Workspace Step 2 stays aligned
@@ -852,6 +850,13 @@ def update_record_meta(job_path, patch, who):
                 fm["fields"]["margin_timestamps"] = rec["margin_timestamps"]
             write_json(fm_path, fm)
     audit.log(files, pj["job_id"], "comment", reviewer=who, before=before, after=rec, note="Updated job metadata")
+    if any(k in (patch or {}) for k in ("expected_names", "judge", "cause", "title", "court")):
+        from . import names_prompt
+        if "expected_names" in patch:
+            names_prompt.set_job_names(job_path, [str(n) for n in (patch.get("expected_names") or [])], who)
+        else:
+            names_prompt.rebuild(job_path, who, "job details changed")
+        rec = read_json(files.record, {}) or rec
     return rec
 
 

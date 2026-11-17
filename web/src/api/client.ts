@@ -17,6 +17,8 @@ import type {
   HealthResponse,
   IndexResponse,
   IndexSpec,
+  ExpectedNamesResponse,
+  InboxStatus,
   ItemsResponse,
   JobSummary,
   LinesResponse,
@@ -743,6 +745,41 @@ export const api = {
     return req<{ deleted: string }>(`/api/cases/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+  },
+
+  // ---- expected names for the speech recognizer (E-2)
+  getExpectedNames(jobId: string): Promise<ExpectedNamesResponse> {
+    return req(`/api/jobs/${encodeURIComponent(jobId)}/expected-names`);
+  },
+  saveExpectedNames(
+    jobId: string,
+    items: Array<{ id?: string; name: string; variants?: string[]; pinned?: boolean; role?: string }>,
+    who = getReviewer()
+  ): Promise<ExpectedNamesResponse> {
+    return req(`/api/jobs/${encodeURIComponent(jobId)}/expected-names`, {
+      method: 'PUT',
+      body: JSON.stringify({ who, items, confirmed: true }),
+    });
+  },
+  refreshExpectedNames(jobId: string, rerank = false, who = getReviewer()): Promise<ExpectedNamesResponse> {
+    return req(`/api/jobs/${encodeURIComponent(jobId)}/expected-names/refresh`, {
+      method: 'POST',
+      body: JSON.stringify({ who, rerank }),
+    });
+  },
+
+  // ---- the watch folder (E-1)
+  getInbox(): Promise<InboxStatus> {
+    return req('/api/inbox');
+  },
+  saveInbox(folder: string, enabled: boolean, moveProcessed = false, who = getReviewer()): Promise<InboxStatus> {
+    return req('/api/inbox', {
+      method: 'PUT',
+      body: JSON.stringify({ who, folder, enabled, move_processed: moveProcessed }),
+    });
+  },
+  scanInboxNow(): Promise<InboxStatus> {
+    return req('/api/inbox/scan', { method: 'POST' });
   },
 
   applyCaseToJob(caseId: string, jobId: string, who = getReviewer()) {

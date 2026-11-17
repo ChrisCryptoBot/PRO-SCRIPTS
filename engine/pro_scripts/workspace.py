@@ -28,6 +28,10 @@ DEFAULT_WORKSPACE = {
     "net_days": 30,
     # The proven first-pass model (PROCESS.md step 2).
     "default_whisper_model": "medium.en",
+    # E-1: a folder the engine watches for new recordings (off until a person turns it on)
+    "watch_folder": "",
+    "watch_enabled": False,
+    "watch_move_processed": False,      # off: the inbox is never written to; on: finished files move to _processed
     "ai_assist": {
         "mode": "local_only",
         "provider": "none",
@@ -101,11 +105,42 @@ def update_workspace(settings, patch):
     cur.pop("jobs_root", None)
     if "ai_assist" in patch and isinstance(patch["ai_assist"], dict):
         cur["ai_assist"] = dict(cur["ai_assist"], **patch["ai_assist"])
-    for k in ("default_rate_per_page", "human_finishing_rate", "rush_multiplier", "net_days", "default_whisper_model"):
+    for k in ("default_rate_per_page", "human_finishing_rate", "rush_multiplier", "net_days", "default_whisper_model",
+              "watch_folder", "watch_enabled", "watch_move_processed"):
         if k in patch and patch[k] is not None:
             cur[k] = patch[k]
     write_json(_p(settings, "workspace.json"), cur)
     return get_workspace(settings)
+
+
+# --------------------------------------------------------------------------- court directory (E-2)
+def get_court_directory(settings):
+    """Judges, clerks and regular attorneys a reporter meets again and again: [{name, role, court, always}]."""
+    data = read_json(_p(settings, "court_directory.json"), {"entries": []}) or {"entries": []}
+    return [e for e in data.get("entries", []) if isinstance(e, dict) and (e.get("name") or "").strip()]
+
+
+def set_court_directory(settings, entries):
+    clean = []
+    for e in entries or []:
+        name = re.sub(r"\s+", " ", str((e or {}).get("name") or "")).strip()
+        if name:
+            clean.append({"name": name, "role": str(e.get("role") or "").strip(),
+                          "court": str(e.get("court") or "").strip(), "always": bool(e.get("always"))})
+    write_json(_p(settings, "court_directory.json"), {"entries": clean})
+    return clean
+
+
+def names_context(settings, reg, job_path):
+    """What the expected-names prompt needs beyond the job itself: the job's case glossary and the court directory."""
+    rec = read_json(JobFiles(job_path).record, {}) or {}
+    case = None
+    if rec.get("case_id"):
+        try:
+            case = next((c for c in list_cases(settings, reg) if c["id"] == rec["case_id"]), None)
+        except Exception:
+            case = None
+    return case, get_court_directory(settings)
 
 
 def _default_member_profile(member):
@@ -405,7 +440,6 @@ def apply_case_to_job(settings, reg, case_id, job_path, who):
     rec = read_json(files.record, {}) or {}
     before_names = list(rec.get("expected_names") or [])
 
-    glossary_terms = [g["preferred"] or g["term"] for g in case_obj.get("glossary", []) if (g.get("preferred") or g.get("term"))]
     spk_labels = dict(pj.get("labels") or {})
     spk_names = dict((pj.get("speakers") or {}).get("names") or {})
     for sp in case_obj.get("speakers", []):
@@ -419,16 +453,15 @@ def apply_case_to_job(settings, reg, case_id, job_path, who):
 
     pj["labels"] = spk_labels
     pj.setdefault("speakers", {})["names"] = spk_names
-    merged_names = sorted({*before_names, *glossary_terms})
     rec["case_id"] = case_id
-    rec["expected_names"] = merged_names
-    if merged_names:
-        pj["asr_prompt"] = "Court hearing. %s%s, Your Honor." % (
-            ", ".join(merged_names),
-            (", Cause No. " + case_obj["cause"]) if case_obj.get("cause") else "",
-        )
+    if case_obj.get("cause") and not rec.get("cause"):
+        rec["cause"] = case_obj["cause"]
     write_json(files.job_path, pj)
     write_json(files.record, rec)
+    # the case glossary is one source of the recognizer's expected names; the prompt is built in ONE place
+    from . import names_prompt
+    names_prompt.rebuild(job_path, who, "case glossary applied", case=case_obj, directory=get_court_directory(settings))
+    merged_names = list((read_json(files.record, {}) or {}).get("expected_names") or [])
     audit.log(
         files,
         pj["job_id"],
