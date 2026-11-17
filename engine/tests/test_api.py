@@ -39,7 +39,7 @@ def test_import_pages_and_line_edit(client):
                                                        "op": "relabel", "code": "C"})
     assert ok.status_code == 200
     log = c.get("/api/jobs/%s/audit" % jid).json()["entries"]
-    assert [e["action"] for e in log] == ["imported", "relabeled"]
+    assert [e["action"] for e in log] == ["imported", "record_marked", "relabeled"]
 
 
 def test_stage_options_are_restricted(client):
@@ -58,3 +58,26 @@ def test_front_matter_preview_and_refusal(client):
     assert p["front"]["2"] == "                      VOLUME 2"
     r = c.put("/api/jobs/%s/front-matter" % jid, json={"who": "R", "fields": {"judge": "X" * 60}})
     assert r.status_code == 422
+
+
+def test_redraft_needs_confirmation_then_replaces(client, monkeypatch):
+    c, job = client
+    from pro_scripts import drafts
+    segs = [{"t": 760.0, "e": 764.0, "text": "This next matter is Number 99001-A."}]
+    monkeypatch.setattr(drafts, "_asr_segments", lambda j, tag="main": segs)
+    jid = c.post("/api/jobs/import", json={"who": "R", "job_path": job}).json()["job_id"]
+    import os
+    asr_dir = os.path.join(os.path.expanduser("~"), ".court-pipeline", "cache", "fixture_doe_2025-07-10_bond")
+    os.makedirs(asr_dir, exist_ok=True)
+    marker = os.path.join(asr_dir, "asr_main.jsonl")
+    created = not os.path.exists(marker)
+    if created:
+        open(marker, "w").write("")
+    try:
+        r = c.post("/api/jobs/%s/stages/draft" % jid, json={"who": "R", "args": []})
+        assert r.status_code == 409 and r.json().get("needs_confirm")      # the fixture already has text
+        r = c.post("/api/jobs/%s/stages/draft" % jid, json={"who": "R", "args": ["--overwrite"]})
+        assert r.status_code == 200 and r.json()["replaced"] and r.json()["turns"] == 1
+    finally:
+        if created:
+            os.remove(marker)

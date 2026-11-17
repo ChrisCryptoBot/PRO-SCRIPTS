@@ -9,7 +9,8 @@ from .store import append_jsonl, now_iso, read_jsonl
 ACTIONS = {"proposed", "accepted", "rejected", "edited", "kept", "relabeled", "split", "merged",
            "inserted", "deleted", "dropped_by_guardrail", "stage_run", "built", "delivered",
            "record_marked", "index_written", "front_matter_written", "reverted", "imported",
-           "invoice_issued", "invoice_paid", "comment"}
+           "invoice_issued", "invoice_paid", "comment", "drafted", "smart_cleanup", "attachment_added",
+           "gate_override"}
 
 
 def log(files, job_id, action, *, reviewer, item_id=None, line_id=None, before=None, after=None,

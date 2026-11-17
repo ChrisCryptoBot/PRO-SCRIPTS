@@ -134,3 +134,12 @@ def test_same_decisions_same_bytes(sample_job, tmp_path):
         apply_decision(j, {"op": "relabel", "line_id": "part02.txt:8", "expect": line(j, "part02.txt:8"),
                            "code": "C", "decided_by": WHO})
     assert parts_hash(parts_dir(sample_job)) == parts_hash(parts_dir(job2))
+
+
+def test_a_fill_keeps_the_sentence_punctuation_the_mark_stood_for():
+    from pro_scripts.apply import _fill_text
+    assert _fill_text("(Inaudible.)", "Preferably a morning docket", "") == "Preferably a morning docket."
+    assert _fill_text("(inaudible)", "Preferably a morning docket", "") == "Preferably a morning docket."   # mark ends the line
+    assert _fill_text("(inaudible)", "of last year", "  and then we left.") == "of last year"               # mid-sentence
+    assert _fill_text("(inaudible)", "Preferably a morning docket", ".") == "Preferably a morning docket"    # period already follows
+    assert _fill_text("(Inaudible.)", "Is that correct?", "") == "Is that correct?"                          # never doubled

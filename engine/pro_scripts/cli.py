@@ -25,9 +25,9 @@ def bar(done, total, n=20):
     return "[" + "#" * f + "." * (n - f) + "]"
 
 
-def show(job_path):
-    s = jobs.summary(job_path)
-    r = s["record"]
+def show(job_path, settings):
+    s = jobs.summary(job_path, settings)
+    r = s["details"]
     print("%s  |  %s" % (s["job_id"], r.get("title") or s.get("case") or ""))
     b = s["body_minutes"]
     print("record: %s" % ("%.2f-%s min (confirmed)" % (b[0], b[1]) if s["record_confirmed"] else "NOT CONFIRMED (needs input)"))
@@ -66,7 +66,7 @@ def main(argv=None):
     if o.cmd == "jobs":
         for job_id, j in reg.all().items():
             try:
-                s = jobs.summary(j["path"])
+                s = jobs.summary(j["path"], S)
             except Exception as e:  # a moved or broken job should not hide the others
                 print("%-45s  (cannot read: %s)" % (job_id, e))
                 continue
@@ -78,7 +78,7 @@ def main(argv=None):
         while True:
             if o.watch:
                 sys.stdout.write("\x1b[2J\x1b[H")
-            show(reg.path_of(o.job_id))
+            show(reg.path_of(o.job_id), S)
             if not o.watch:
                 break
             time.sleep(2)

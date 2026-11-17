@@ -61,6 +61,18 @@ def _line(code, text, like):
     return "%s: %s%s" % (code, text, _cr(like))
 
 
+def _fill_text(marker, fill, after):
+    """Words that replace an (inaudible) mark keep the sentence punctuation the mark stood for.
+    "(Inaudible.)" carries its period inside the parentheses, and a mark that ends the line ends the
+    sentence: decodes come back without end punctuation, so add the period.  Never doubles one up."""
+    fill = (fill or "").strip()
+    tail = after.lstrip()
+    closes_sentence = ("." in marker) or not tail
+    if fill and closes_sentence and fill[-1] not in ".?!\"'" and tail[:1] not in (".", "?", "!", ",", ";", ":"):
+        fill += "."
+    return fill
+
+
 def apply_decision(job_path, d):
     files = JobFiles(job_path)
     pj = files.pipeline_job()
@@ -107,7 +119,7 @@ def apply_decision(job_path, d):
         if k >= len(hits):
             raise Conflict("that line has no (inaudible) number %d" % (k + 1))
         h = hits[k]
-        new_L[ln - 1] = _line(code, text[:h.start()] + d["fill"] + text[h.end():], cur)
+        new_L[ln - 1] = _line(code, text[:h.start()] + _fill_text(h.group(0), d["fill"], text[h.end():]) + text[h.end():], cur)
     elif op == "relabel":
         if d["code"] not in _valid_codes(job_path):
             raise Conflict("unknown speaker code %r (add it to the job's labels first)" % d["code"])

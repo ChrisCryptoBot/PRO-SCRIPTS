@@ -21,6 +21,9 @@ class Settings:
     reference_job: str = ""
     reference_expect: dict = field(default_factory=dict)
     index_db: str = ""
+    # M-12 (override policy) is still an open decision for the owner, so a person may NOT deliver past an open
+    # checklist item unless local.settings.json sets "allow_gate_overrides": true.
+    allow_gate_overrides: bool = False
 
     @property
     def pipeline_dir(self):
@@ -57,18 +60,48 @@ def load_settings(path=None):
         reference_expect=raw.get("reference_expect", {}),
         index_db=raw.get("index_db")
         or os.path.join(os.environ.get("LOCALAPPDATA", home), "ProScripts", "index.sqlite"),
+        allow_gate_overrides=bool(raw.get("allow_gate_overrides", False)),
     )
     return s
+
+
+class BuilderNotFoundError(RuntimeError):
+    pass
+
+
+class PipelineNotFoundError(RuntimeError):
+    pass
 
 
 _builder_on_path = False
 
 
+def check_pipeline(settings):
+    """Verify that crp.py and the pipeline python executable exist."""
+    import logging
+    logger = logging.getLogger("pro_scripts")
+    if not os.path.exists(settings.crp):
+        logger.error("Pipeline crp.py missing at: %s", settings.crp)
+        raise PipelineNotFoundError("The pipeline script could not be found on this PC; check Settings.")
+    if not os.path.exists(settings.pipeline_python):
+        logger.error("Pipeline python missing at: %s", settings.pipeline_python)
+        raise PipelineNotFoundError("The pipeline python executable could not be found on this PC; check Settings.")
+
+
 def import_builder(settings):
     """Make the production builder importable (render(), checks) without copying it."""
     global _builder_on_path
+    import logging
+    logger = logging.getLogger("pro_scripts")
+    if not os.path.isdir(settings.builder_dir) or not os.path.exists(os.path.join(settings.builder_dir, "build_volume.py")):
+        logger.error("Transcript builder missing at: %s", settings.builder_dir)
+        raise BuilderNotFoundError("The transcript builder could not be found on this PC; check Settings.")
     if not _builder_on_path:
         sys.path.insert(0, settings.builder_dir)
         _builder_on_path = True
-    import build_volume  # noqa: F401
-    return build_volume
+    try:
+        import build_volume  # noqa: F401
+        return build_volume
+    except Exception as exc:
+        logger.error("Failed to load transcript builder from %s: %s", settings.builder_dir, exc, exc_info=True)
+        raise BuilderNotFoundError("The transcript builder could not be found on this PC; check Settings.") from exc

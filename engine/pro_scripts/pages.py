@@ -3,10 +3,13 @@
 Uses the production builder's own render(), so what the workspace shows cannot drift from the
 delivered .docx.  Each printed line carries the source line id ("part01.txt:12") it came from.
 """
+import glob
 import json
 import os
 
 from .config import import_builder, load_settings
+from .rules_engine import build_front_and_ending_pages, render_body_lines
+from .store import JobFiles, read_json
 
 
 def template_map(job):
@@ -21,9 +24,83 @@ def load_builder_job(job_path, settings=None):
 def render_pages(job_path, settings=None):
     """-> {"pages": [{"page": 5, "lines": [{"n": 1, "text": "...", "src": "part01.txt:2" | None}]}],
            "first_body_page", "last_body_page", "total_pages", "src_to_pl": {src: [page, line]}}"""
+    files = JobFiles(job_path)
+    pj = files.pipeline_job()
+    rec = read_json(files.record, {})
+    if pj.get("jurisdiction") or pj.get("proceeding_type") or rec.get("jurisdiction") or rec.get("proceeding_type"):
+        rendered = render_body_lines(job_path)
+        jr = rendered["jurisdiction"]
+        pr = rendered["proceeding_type"]
+        W = int(jr["width"])
+        LPP = int(jr["lines_per_page"])
+        fm = read_json(files.p("front_matter.json"), {"fields": {}, "profile": None})
+        wrapper = build_front_and_ending_pages(
+            fm.get("fields") or {},
+            fm.get("profile") or pj.get("reporter"),
+            jr["id"],
+            pr["id"],
+        )
+        front_count = len(wrapper["front_pages"])
+        end_count = len(wrapper["ending_pages"])
+        first_body = front_count + 1
+        out = rendered["lines"]
+        if not out:
+            return {
+                "pages": [],
+                "first_body_page": first_body,
+                "last_body_page": front_count,
+                "total_pages": 0,
+                "src_to_pl": {},
+                "width": W,
+                "lines_per_page": LPP,
+                "jurisdiction": jr,
+                "proceeding_type": pr,
+                "margin_timestamps": rendered["margin_timestamps"],
+                "empty_transcript": True,
+            }
+        owner = list(rendered["owner"])
+        rem = (-len(out)) % LPP
+        padded = list(out) + [""] * rem
+        owner += [None] * rem
+        pages = []
+        for i, text in enumerate(padded):
+            pg = first_body + (i // LPP)
+            ln = (i % LPP) + 1
+            if ln == 1:
+                pages.append({"page": pg, "lines": []})
+            pages[-1]["lines"].append({"n": ln, "text": text, "src": owner[i]})
+        src_to_pl = {
+            src: [first_body + (idx // LPP), (idx % LPP) + 1]
+            for src, idx in rendered["srcmap"].items()
+        }
+        last_body = pages[-1]["page"] if pages else front_count
+        return {
+            "pages": pages,
+            "first_body_page": first_body,
+            "last_body_page": last_body,
+            "total_pages": last_body + end_count,
+            "src_to_pl": src_to_pl,
+            "width": W,
+            "lines_per_page": LPP,
+            "jurisdiction": jr,
+            "proceeding_type": pr,
+            "margin_timestamps": rendered["margin_timestamps"],
+        }
+
     bv, job = load_builder_job(job_path, settings)
     tm = template_map(job)
     W, LPP, KEEP = tm["width"], tm["lines_per_page"], tm["keep"]
+    if not glob.glob(os.path.join(job["parts_dir"], "part*.txt")):
+        return {
+            "pages": [],
+            "first_body_page": KEEP // LPP + 1,
+            "last_body_page": KEEP // LPP,
+            "total_pages": 0,
+            "src_to_pl": {},
+            "width": W,
+            "lines_per_page": LPP,
+            "empty_transcript": True,
+        }
     out, marks, srcmap = bv.render(job, W)
     # every output line belongs to the most recent source line that started at or before it
     starts = sorted((i, src) for src, i in srcmap.items())

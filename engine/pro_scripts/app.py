@@ -8,20 +8,24 @@ change a transcript are the decision and edit routes, and both go through apply.
 import asyncio
 import json
 import os
+import re
 import threading
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
-from . import __version__, audio, audit, frontmatter, indexspec, items as items_mod, jobs
+from . import __version__, audio, audit, drafts, exports, frontmatter, indexspec, items as items_mod, jobs, smart_draft, workspace
 from .apply import Conflict
-from .config import load_settings
+from .config import APP_DIR, BuilderNotFoundError, PipelineNotFoundError, load_settings
 from .pages import render_pages
 from .parts import read_parts
-from .stages import STAGES, Runner, runs, stage_table
-from .store import JobFiles, read_json
+from .stages import STAGES, Runner, readiness, run_file, runs, stage_table
+from .store import JobFiles, append_jsonl, now_iso, read_json, write_json
 
 S = load_settings()
 REG = jobs.Registry(S)
@@ -35,6 +39,23 @@ async def _lifespan(_app):
 
 
 app = FastAPI(title="Pro Scripts engine", version=__version__, lifespan=_lifespan)
+
+# The engine holds confidential court material and only ever serves this PC.  A web page can still make a
+# browser send requests to 127.0.0.1 under ITS OWN host name (DNS rebinding), so only local names are served.
+_ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]", "testserver"] + [
+    h.strip() for h in os.environ.get("PRO_SCRIPTS_ALLOWED_HOSTS", "").split(",") if h.strip()]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_ALLOWED_HOSTS)
+
+
+@app.middleware("http")
+async def _no_store(request: Request, call_next):
+    """Job state changes constantly (stages, decisions): API answers must never come from a cache.
+    Audio and clips are immutable for a given URL and may be cached."""
+    resp = await call_next(request)
+    path = request.url.path
+    if path.startswith("/api/") and not (path.endswith("/audio") or path.endswith("/clip") or "/deliverables/" in path):
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 # --------------------------------------------------------------------------- events (SSE)
@@ -69,6 +90,46 @@ def _on_finished(job_path, stage, run_id, status):
             m = jobs.finalize_build(job_path, v, vdir, who)
             BROKER.publish({"type": "build_ready", "job_id": job_id, "version": v,
                             "pages": m and m["pages"], "blocking": m and m["blocking"]})
+    if stage == "transcribe" and status == "done":
+        rec = read_json(files.record, {})
+        if rec.get("auto_pipeline"):
+            # Standard 1: the record starts at the Court's case call.  Find it first, draft only from
+            # there, and leave the confirmation to a person (jobs.record_decided).
+            try:
+                RUNNER.enqueue(job_path, "findcall", run_by=rec.get("created_by") or "VeriKat Auto")
+            except Exception as e:
+                BROKER.publish({"type": "engine_error", "message": "Could not start the record search: %s" % e})
+    if stage == "findcall" and status == "done":
+        rec = read_json(files.record, {})
+        if rec.get("auto_pipeline") and not read_parts(files.parts_dir()):
+            try:
+                data = items_mod.refresh(job_path)
+                rec_item = next((i for i in data["items"] if i["kind"] == "record"), None)
+                prop = (rec_item or {}).get("proposal") or {}
+                window = None
+                if prop.get("start") is not None:
+                    window = (prop["start"] / 60.0, (prop["end"] / 60.0) if prop.get("end") else None)
+                drafts.make_first_draft(
+                    job_path,
+                    rec.get("created_by") or "VeriKat Auto",
+                    overwrite=True,
+                    smart_speakers=True,
+                    auto_record=True,
+                    window=window,
+                )
+                items_mod.refresh(job_path)
+                BROKER.publish({"type": "stage_finished", "job_id": job_id, "stage": "draft"})
+                if os.path.exists(S.crp) and os.path.exists(S.pipeline_python):
+                    RUNNER.enqueue(job_path, "align", run_by=rec.get("created_by") or "VeriKat Auto")
+            except Exception as e:
+                BROKER.publish({"type": "engine_error", "message": "Auto-draft failed: %s" % e})
+    if stage == "align" and status == "done":
+        rec = read_json(files.record, {})
+        pj = files.pipeline_job()
+        if rec.get("auto_pipeline") and pj.get("audio") and os.path.exists(S.crp) and os.path.exists(S.pipeline_python):
+            already_spk = any(r.get("stage") == "speakers" and r.get("status") in ("done", "running", "queued") for r in runs(files))
+            if not already_spk:
+                RUNNER.enqueue(job_path, "speakers", run_by=rec.get("created_by") or "VeriKat Auto")
     if status == "done" and stage in ("findcall", "gaps", "recover", "speakers", "build", "align"):
         data = items_mod.refresh(job_path)
         c = items_mod.counts(data)
@@ -107,6 +168,14 @@ async def _conflict(request, exc: Conflict):
     return JSONResponse(status_code=409, content={"error": str(exc), **exc.detail})
 
 
+@app.exception_handler(BuilderNotFoundError)
+@app.exception_handler(PipelineNotFoundError)
+async def _builder_pipeline_error(request: Request, exc: Exception):
+    import logging
+    logging.getLogger("pro_scripts").error("Missing builder/pipeline component on %s: %s", request.url.path, exc, exc_info=True)
+    return JSONResponse(status_code=500, content={"error": str(exc), "detail": str(exc)})
+
+
 def jp(job_id):
     try:
         return REG.path_of(job_id)
@@ -125,7 +194,52 @@ def need_who(who):
 def health():
     return {"engine": __version__, "location": "this PC", "hosted_models": False,
             "pipeline_python_ok": os.path.exists(S.pipeline_python), "crp_ok": os.path.exists(S.crp),
-            "running": RUNNER.current, "queued": RUNNER.q.qsize()}
+            "running": _running_info(), "queued": RUNNER.q.qsize()}
+
+
+@app.get("/api/local/device-fingerprint")
+def local_device_fingerprint():
+    """Return a non-PII hardware workstation fingerprint for device registration."""
+    import hashlib
+    import platform
+    import uuid as _uuid
+
+    parts: list[str] = [platform.system(), platform.machine()]
+    try:
+        if os.name == "nt":
+            import winreg  # type: ignore
+
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\Microsoft\Cryptography",
+            ) as key:
+                guid, _ = winreg.QueryValueEx(key, "MachineGuid")
+                if guid:
+                    parts.append(str(guid))
+    except Exception:
+        pass
+    try:
+        mid_path = "/etc/machine-id"
+        if os.path.exists(mid_path):
+            with open(mid_path, "r", encoding="utf-8") as fh:
+                parts.append(fh.read().strip())
+    except Exception:
+        pass
+    parts.append(str(_uuid.getnode()))
+    raw = "|".join(p for p in parts if p)
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return {"fingerprint": digest, "source": "workstation"}
+
+
+def _running_info():
+    """The run in progress as {run_id, job_id, stage, label}, or None.  Run ids are job:stage:stamp."""
+    rid = RUNNER.current
+    if not rid:
+        return None
+    parts = rid.split(":")
+    stage = parts[1] if len(parts) >= 3 else ""
+    from .stages import LABEL
+    return {"run_id": rid, "job_id": parts[0], "stage": stage, "label": LABEL.get(stage, stage)}
 
 
 @app.get("/api/jobs")
@@ -133,7 +247,7 @@ def list_jobs():
     out = []
     for job_id, j in REG.all().items():
         if os.path.exists(j["path"]):
-            s = jobs.summary(j["path"])
+            s = jobs.summary(j["path"], settings=S)
             s.pop("versions", None)
             out.append(s)
     return {"jobs": out}
@@ -147,7 +261,7 @@ class CreateJob(BaseModel):
 @app.post("/api/jobs")
 def create_job(b: CreateJob):
     p = jobs.create_job(S, REG, b.fields, need_who(b.who))
-    return jobs.summary(p)
+    return jobs.summary(p, settings=S)
 
 
 class ImportJob(BaseModel):
@@ -160,13 +274,37 @@ class ImportJob(BaseModel):
 def import_job(b: ImportJob):
     if not os.path.exists(b.job_path):
         raise HTTPException(404, "no job.json at that path")
-    job_id = jobs.import_job(S, REG, b.job_path, need_who(b.who), b.record)
-    return jobs.summary(REG.path_of(job_id))
+    try:
+        job_id = jobs.import_job(S, REG, b.job_path, need_who(b.who), b.record)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        raise HTTPException(400, "that file is not a job.json this app can open")
+    return jobs.summary(REG.path_of(job_id), settings=S)
 
 
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str):
-    return jobs.summary(jp(job_id))
+    return jobs.summary(jp(job_id), settings=S)
+
+
+class PatchJob(BaseModel):
+    who: str
+    patch: dict
+
+
+@app.patch("/api/jobs/{job_id}")
+def patch_job(job_id: str, b: PatchJob):
+    return jobs.update_record_meta(jp(job_id), b.patch, need_who(b.who))
+
+
+@app.delete("/api/jobs/{job_id}")
+def delete_job(job_id: str, who: str = "Reviewer", delete_files: bool = False):
+    need_who(who)
+    try:
+        return jobs.unregister_job(REG, job_id, S, who, delete_files=delete_files)
+    except KeyError:
+        raise HTTPException(404, "no job %s" % job_id)
 
 
 # --------------------------------------------------------------------------- the transcript
@@ -321,14 +459,41 @@ def get_stages(job_id: str):
 def run_stage(job_id: str, stage: str, b: RunStage):
     if stage not in STAGES or stage == "build":
         raise HTTPException(400, "unknown stage (use /build for builds)")
+    p = jp(job_id)
+    files = JobFiles(p)
+    who = need_who(b.who)
     allowed = {"transcribe": {"--from", "--to", "--model", "--no-vad"}, "gaps": {"--min"},
-               "recover": {"--ranges"}, "speakers": set()}.get(stage, set())
+               "recover": {"--ranges"}, "speakers": set(), "draft": {"--overwrite"}}.get(stage, set())
     for a in b.args:
         if a.startswith("--") and a not in allowed:
             raise HTTPException(400, "option %s is not allowed for %s" % (a, stage))
         if stage == "speakers" and a == "--apply":
             raise HTTPException(400, "relabels are applied as individual decisions, not --apply")
-    return {"run_id": RUNNER.enqueue(jp(job_id), stage, need_who(b.who), b.args)}
+    ok, why = readiness(files, {}).get(stage, (True, ""))
+    if not ok:
+        raise Conflict(why, stage=stage)
+    if stage == "draft":
+        run_id = "%s:draft:%s" % (files.pipeline_job()["job_id"], time.strftime("%Y%m%d%H%M%S"))
+        append_jsonl(files.stages, {"run_id": run_id, "job_id": files.pipeline_job()["job_id"], "stage": "draft",
+                                    "status": "running", "started_at": now_iso(), "run_by": who,
+                                    "command": ["engine", "first draft"]})
+        try:
+            res = drafts.make_first_draft(p, who, overwrite="--overwrite" in b.args)
+        except drafts.DraftError as e:
+            append_jsonl(files.stages, {"run_id": run_id, "status": "failed", "finished_at": now_iso(),
+                                        "error_tail": [str(e)]})
+            raise Conflict(str(e), stage="draft", needs_confirm="already have text" in str(e))
+        append_jsonl(files.stages, {"run_id": run_id, "status": "done", "finished_at": now_iso(), "exit": 0,
+                                    "parts_sha256": res.get("parts_sha256"),
+                                    "detail": "%d turns drafted" % res["turns"]})
+        items_mod.refresh(p)
+        BROKER.publish({"type": "stage_finished", "job_id": files.pipeline_job()["job_id"], "stage": "draft",
+                        "run_id": run_id})
+        return {"run_id": run_id, **res}
+    args = list(b.args)
+    if stage == "transcribe" and "--model" not in args:
+        args += ["--model", workspace.get_workspace(S).get("default_whisper_model") or "medium.en"]
+    return {"run_id": RUNNER.enqueue(p, stage, who, args)}
 
 
 @app.post("/api/runs/{run_id}/cancel")
@@ -340,7 +505,7 @@ def cancel(run_id: str):
 @app.get("/api/jobs/{job_id}/runs/{run_id}/log")
 def run_log(job_id: str, run_id: str, tail: int = 200):
     files = JobFiles(jp(job_id))
-    p = files.p("logs", run_id.replace(":", "_") + ".log")
+    p = run_file(files, "logs", run_id, ".log")
     if not os.path.exists(p):
         raise HTTPException(404, "no log")
     return {"lines": open(p, encoding="utf-8", errors="replace").read().splitlines()[-tail:]}
@@ -377,7 +542,18 @@ def deliver(job_id: str, b: Deliver):
 
 @app.get("/api/jobs/{job_id}/gate")
 def gate(job_id: str):
-    return jobs.gate(jp(job_id))
+    return jobs.gate(jp(job_id), settings=S)
+
+
+class GateOverride(BaseModel):
+    who: str
+    row: str
+    reason: str
+
+
+@app.post("/api/jobs/{job_id}/gate/override")
+def override_gate(job_id: str, b: GateOverride):
+    return jobs.override_gate(S, jp(job_id), b.row, b.reason, need_who(b.who))
 
 
 @app.get("/api/jobs/{job_id}/audit")
@@ -418,8 +594,14 @@ class FrontMatter(BaseModel):
 
 
 @app.get("/api/jobs/{job_id}/front-matter")
-def get_front(job_id: str):
-    return frontmatter.load(jp(job_id))
+def get_front(job_id: str, who: str | None = None):
+    p = jp(job_id)
+    d = frontmatter.load(p)
+    if not d.get("profile"):
+        prof = workspace.get_profile(S, who=who)
+        if prof.get("full_name"):
+            d["profile"] = prof
+    return d
 
 
 @app.post("/api/front-matter/preview")
@@ -444,6 +626,45 @@ def full_audio(job_id: str):
     return FileResponse(a)   # supports Range requests, so the player can seek
 
 
+AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".mp4", ".ogg", ".flac", ".webm", ".aac", ".opus", ".wma", ".mpeg", ".mpga", ".mov"}
+
+
+@app.post("/api/jobs/{job_id}/audio")
+async def upload_audio(job_id: str, request: Request, filename: str = "hearing.wav", who: str = "Reviewer"):
+    need_who(who)
+    p = jp(job_id)
+    files = JobFiles(p)
+    pj = files.pipeline_job()
+    adir = os.path.join(files.dir, "audio")
+    os.makedirs(adir, exist_ok=True)
+    safe_name = audio.safe_audio_filename(filename)
+    if os.path.splitext(safe_name)[1].lower() not in AUDIO_EXTENSIONS:
+        raise HTTPException(400, "unsupported recording type %r (use %s)" % (
+            os.path.splitext(safe_name)[1] or "no extension", ", ".join(sorted(AUDIO_EXTENSIONS))))
+    dst = os.path.join(adir, safe_name)
+    total = 0
+    with open(dst, "wb") as f:
+        async for chunk in request.stream():
+            if chunk:
+                f.write(chunk)
+                total += len(chunk)
+    if total == 0:
+        if os.path.exists(dst):
+            os.remove(dst)
+        raise HTTPException(400, "uploaded audio body is empty")
+    before = pj.get("audio")
+    pj["audio"] = dst
+    write_json(files.job_path, pj)
+    audit.log(files, pj["job_id"], "imported", reviewer=who, before=before, after={"audio": dst, "bytes": total})
+    return {"audio": dst, "bytes": total, "duration_s": audio.duration_s(pj)}
+
+
+@app.get("/api/jobs/{job_id}/waveform")
+def waveform(job_id: str, bins: int = 96):
+    pj = JobFiles(jp(job_id)).pipeline_job()
+    return audio.waveform_peaks(pj, bins=bins)
+
+
 @app.get("/api/jobs/{job_id}/clip")
 def clip(job_id: str, t0: float, t1: float, gain: str = "none"):
     try:
@@ -451,6 +672,397 @@ def clip(job_id: str, t0: float, t1: float, gain: str = "none"):
     except (FileNotFoundError, ValueError) as e:
         raise HTTPException(400, str(e))
     return Response(data, media_type="audio/wav")
+
+
+@app.post("/api/jobs/{job_id}/attachments")
+async def upload_attachment(
+    job_id: str,
+    request: Request,
+    filename: str = "attachment.txt",
+    who: str = "Reviewer",
+    force_transcript: bool = False,
+):
+    who_clean = need_who(who)
+    p = jp(job_id)
+    files = JobFiles(p)
+    att_dir = os.path.join(files.dir, "attachments")
+    os.makedirs(att_dir, exist_ok=True)
+    safe_base = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(filename or "attachment.txt")).strip("._") or "attachment.txt"
+    dst = os.path.join(att_dir, safe_base)
+    body = await request.body()
+    if not body:
+        raise HTTPException(400, "uploaded attachment body is empty")
+    with open(dst, "wb") as f:
+        f.write(body)
+
+    rec = read_json(files.record, dict(jobs.RECORD_DEFAULTS))
+    atts = list(rec.get("attachments") or [])
+    atts.append({"filename": safe_base, "bytes": len(body), "uploaded_at": now_iso()})
+    rec["attachments"] = atts
+
+    ingested = False
+    extracted_names: list[str] = []
+    upgrade_info = None
+    ext = os.path.splitext(safe_base)[1].lower()
+    if ext in (".txt", ".csv", ".md", ".text", ".docx", ".rtf", ".srt"):
+        try:
+            txt = smart_draft.extract_text_from_upload(safe_base, body)
+        except Exception:
+            raise HTTPException(400, "%s could not be read as a %s document. Check that the file opens normally, "
+                                     "or save it as plain text and try again." % (safe_base, ext.lstrip(".").upper()))
+        if force_transcript or smart_draft.looks_like_transcript(txt):
+            upgrade_info = smart_draft.upgrade_job_transcript(p, who_clean, raw_text=txt)
+            ingested = True
+            rec = read_json(files.record, rec)
+            rec["attachments"] = atts
+        else:
+            extracted_names = smart_draft.extract_proper_nouns_from_text(txt)
+            if extracted_names:
+                cur_names = list(rec.get("expected_names") or [])
+                for nm in extracted_names:
+                    if nm not in cur_names:
+                        cur_names.append(nm)
+                rec["expected_names"] = cur_names
+                pj = files.pipeline_job()
+                pj["asr_prompt"] = "Court hearing. %s." % ", ".join(cur_names)
+                write_json(files.job_path, pj)
+
+    write_json(files.record, rec)
+    audit.log(
+        files,
+        files.pipeline_job()["job_id"],
+        "attachment_added",
+        reviewer=who_clean,
+        after={"filename": safe_base, "bytes": len(body), "ingested_transcript": ingested, "extracted_names": extracted_names},
+    )
+    BROKER.publish({"type": "items_refreshed", "job_id": files.pipeline_job()["job_id"]})
+    return {
+        "filename": safe_base,
+        "bytes": len(body),
+        "ingested_transcript": ingested,
+        "extracted_names": extracted_names,
+        "upgrade": upgrade_info,
+    }
+
+
+class AutoTranscribeBody(BaseModel):
+    who: str
+    layout: str = "none"
+
+
+@app.post("/api/jobs/{job_id}/auto-transcribe")
+def auto_transcribe(job_id: str, b: AutoTranscribeBody):
+    who_clean = need_who(b.who)
+    p = jp(job_id)
+    files = JobFiles(p)
+    pj = files.pipeline_job()
+    rec = read_json(files.record, dict(jobs.RECORD_DEFAULTS))
+    rec["auto_pipeline"] = True
+    rec["format_profile"] = b.layout or "none"
+    write_json(files.record, rec)
+
+    if read_parts(files.parts_dir()):
+        res = smart_draft.upgrade_job_transcript(p, who_clean)
+        return {"status": "ready_for_editing", "mode": "instant", **res}
+
+    asr_path = os.path.join(os.path.expanduser("~"), ".court-pipeline", "cache", pj["job_id"], "asr_main.jsonl")
+    if os.path.exists(asr_path):
+        can_run = bool(pj.get("audio") and os.path.exists(pj["audio"]) and os.path.exists(S.crp) and os.path.exists(S.pipeline_python))
+        if can_run:
+            # find the Court's case call first; the findcall hook drafts from there (standard 1)
+            rid = RUNNER.enqueue(p, "findcall", who_clean)
+            return {"status": "processing", "mode": "queued", "run_id": rid}
+        res = drafts.make_first_draft(p, who_clean, overwrite=True, smart_speakers=True, auto_record=True)
+        return {"status": "ready_for_editing", "mode": "drafted", **res}
+
+    audio_path = pj.get("audio")
+    if audio_path and os.path.exists(audio_path):
+        model = workspace.get_workspace(S).get("default_whisper_model") or "medium.en"
+        rid = RUNNER.enqueue(p, "transcribe", who_clean, ["--model", model])
+        return {"status": "processing", "mode": "queued", "run_id": rid}
+
+    raise Conflict("Attach a recording or transcript file before running Transcribe.")
+
+
+class SmartCleanupBody(BaseModel):
+    who: str
+
+
+@app.post("/api/jobs/{job_id}/smart-cleanup")
+def smart_cleanup(job_id: str, b: SmartCleanupBody):
+    p = jp(job_id)
+    res = smart_draft.upgrade_job_transcript(p, need_who(b.who))
+    BROKER.publish({"type": "items_refreshed", "job_id": JobFiles(p).pipeline_job()["job_id"]})
+    return res
+
+
+class BatchRenameBody(BaseModel):
+    who: str
+    mapping: dict[str, str]
+
+
+@app.post("/api/jobs/{job_id}/speakers/batch-rename")
+def batch_rename_speakers_route(job_id: str, b: BatchRenameBody):
+    p = jp(job_id)
+    res = jobs.batch_rename_speakers(p, b.mapping, need_who(b.who))
+    BROKER.publish({"type": "items_refreshed", "job_id": JobFiles(p).pipeline_job()["job_id"]})
+    return res
+
+
+@app.get("/api/jobs/{job_id}/export/{fmt}")
+def export_transcript(job_id: str, fmt: str):
+    p = jp(job_id)
+    f = (fmt or "").lower()
+    try:
+        if f == "txt":
+            data, fname = exports.export_txt(p, settings=S)
+            media = "text/plain; charset=utf-8"
+        elif f == "rtf":
+            data, fname = exports.export_rtf(p, settings=S)
+            media = "application/rtf"
+        elif f == "docx":
+            data, fname = exports.export_docx(p, settings=S)
+            media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        elif f == "pdf":
+            data, fname = exports.export_pdf(p, settings=S)
+            media = "application/pdf"
+        else:
+            raise HTTPException(400, "unsupported export format %r (choose txt, rtf, docx, or pdf)" % fmt)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return Response(
+        data,
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+# --------------------------------------------------------------------------- workspace, cases, members, invoices, portal, assist
+@app.get("/api/workspace")
+def get_ws():
+    return workspace.get_workspace(S)
+
+
+@app.put("/api/workspace")
+def put_ws(b: dict):
+    return workspace.update_workspace(S, b)
+
+
+@app.get("/api/profile")
+def get_prof(who: str | None = None):
+    return workspace.get_profile(S, who=who)
+
+
+@app.put("/api/profile")
+def put_prof(b: dict):
+    return workspace.update_profile(S, b, who=b.get("who"))
+
+
+@app.get("/api/members")
+def list_members():
+    return {"members": workspace.list_members(S)}
+
+
+class MemberBody(BaseModel):
+    who: str
+    name: str | None = None
+    email: str | None = None
+    role: str | None = None
+    active: bool | None = None
+    csr: str | None = None
+    expires: str | None = None
+    short_name: str | None = None
+    title: str | None = None
+    pin: str | None = None
+    license_key: str | None = None
+
+
+@app.post("/api/members")
+def add_member(b: MemberBody):
+    need_who(b.who)
+    try:
+        return workspace.upsert_member(S, b.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.patch("/api/members/{member_id}")
+def patch_member(member_id: str, b: MemberBody):
+    need_who(b.who)
+    try:
+        return workspace.upsert_member(S, b.model_dump(), member_id=member_id)
+    except KeyError:
+        raise HTTPException(404, "no member %s" % member_id)
+
+
+@app.delete("/api/members/{member_id}")
+def remove_member(member_id: str):
+    try:
+        return workspace.delete_member(S, member_id)
+    except KeyError:
+        raise HTTPException(404, "no member %s" % member_id)
+
+
+@app.get("/api/cases")
+def list_cases():
+    return {"cases": workspace.list_cases(S, REG)}
+
+
+class CaseBody(BaseModel):
+    who: str
+    id: str | None = None
+    title: str | None = None
+    cause: str | None = None
+    court: str | None = None
+    judge: str | None = None
+    notes: str | None = None
+    glossary: list[dict] | None = None
+    speakers: list[dict] | None = None
+
+
+@app.post("/api/cases")
+def save_case(b: CaseBody):
+    need_who(b.who)
+    return workspace.upsert_case(S, b.model_dump(exclude={"who"}))
+
+
+@app.patch("/api/cases/{case_id}")
+def update_case(case_id: str, b: CaseBody):
+    need_who(b.who)
+    return workspace.upsert_case(S, b.model_dump(exclude={"who"}), case_id=case_id)
+
+
+@app.delete("/api/cases/{case_id}")
+def remove_case(case_id: str):
+    try:
+        return workspace.delete_case(S, case_id)
+    except KeyError:
+        raise HTTPException(404, "no case %s" % case_id)
+
+
+class WhoOnly(BaseModel):
+    who: str
+
+
+@app.post("/api/cases/{case_id}/apply-to-job/{job_id}")
+def sync_case_to_job(case_id: str, job_id: str, b: WhoOnly):
+    try:
+        return workspace.apply_case_to_job(S, REG, case_id, jp(job_id), need_who(b.who))
+    except KeyError:
+        raise HTTPException(404, "no case %s" % case_id)
+
+
+class GlossaryScanBody(BaseModel):
+    who: str
+    extra_terms: list[str] = []
+
+
+@app.post("/api/jobs/{job_id}/assist/glossary-scan")
+def assist_glossary_scan(job_id: str, b: GlossaryScanBody):
+    need_who(b.who)
+    res = workspace.scan_glossary_consistency(jp(job_id), S, REG, b.extra_terms)
+    BROKER.publish({"type": "items_refreshed", "job_id": job_id})
+    return res
+
+
+@app.post("/api/jobs/{job_id}/index/suggest")
+def assist_index_suggest(job_id: str):
+    spec = workspace.suggest_index_spec(jp(job_id))
+    return {"spec": spec, "validation": indexspec.validate(jp(job_id), spec)}
+
+
+@app.get("/api/jobs/{job_id}/speakers/roster")
+def get_speaker_roster(job_id: str):
+    pj = JobFiles(jp(job_id)).pipeline_job()
+    return {"labels": pj.get("labels", {}), "names": (pj.get("speakers") or {}).get("names", {})}
+
+
+class SpeakerRosterBody(BaseModel):
+    who: str
+    labels: dict | None = None
+    names: dict | None = None
+
+
+@app.put("/api/jobs/{job_id}/speakers/roster")
+def put_speaker_roster(job_id: str, b: SpeakerRosterBody):
+    return jobs.update_speaker_roster(jp(job_id), b.labels, b.names, need_who(b.who))
+
+
+@app.get("/api/jobs/{job_id}/comments")
+def get_comments(job_id: str):
+    return {"comments": jobs.list_comments(JobFiles(jp(job_id)))}
+
+
+class CommentBody(BaseModel):
+    who: str
+    text: str
+    page_line: str | None = None
+    role: str | None = None
+
+
+@app.post("/api/jobs/{job_id}/comments")
+def post_comment(job_id: str, b: CommentBody):
+    return jobs.add_comment(jp(job_id), b.text, b.page_line, b.role, need_who(b.who))
+
+
+@app.get("/api/jobs/{job_id}/deliverables/{version}/{filename}")
+def download_deliverable(job_id: str, version: int, filename: str):
+    p = jp(job_id)
+    files = JobFiles(p)
+    safe_base = os.path.basename(filename)
+    vdir = os.path.abspath(os.path.join(files.deliverables, "v%d" % version))
+    target = os.path.abspath(os.path.join(vdir, safe_base))
+    found = False
+    if os.path.commonpath([vdir, target]) == vdir and os.path.isfile(target):
+        found = True
+    else:
+        manifest = next((v for v in jobs.versions(files) if v.get("version") == version), None)
+        if manifest:
+            for k in ("docx", "pdf"):
+                rel = manifest.get(k)
+                if rel and os.path.basename(rel) == safe_base:
+                    cand = os.path.abspath(os.path.join(files.dir, rel))
+                    if os.path.commonpath([files.dir, cand]) == files.dir and os.path.isfile(cand):
+                        target = cand
+                        found = True
+                        break
+    if not found:
+        raise HTTPException(404, "deliverable file not found")
+
+    if exports.deliverable_is_final(p, version, settings=S):
+        return FileResponse(target, filename=safe_base)
+    raw = open(target, "rb").read()
+    marked_data, marked_name = exports.mark_deliverable(raw, safe_base)
+    media = ("application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+             if safe_base.lower().endswith(".docx")
+             else "application/pdf" if safe_base.lower().endswith(".pdf")
+             else "application/octet-stream")
+    return Response(
+        marked_data,
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{marked_name}"'},
+    )
+
+
+@app.get("/api/jobs/{job_id}/portal")
+def job_portal(job_id: str):
+    p = jp(job_id)
+    files = JobFiles(p)
+    s = jobs.summary(p, settings=S)
+    notes_path = os.path.join(files.ps, "review_notes.txt")
+    notes = open(notes_path, encoding="utf-8", errors="replace").read() if os.path.exists(notes_path) else ""
+    return {
+        "job": s,
+        "comments": jobs.list_comments(files),
+        "review_notes": notes,
+        "ai_mode": workspace.get_workspace(S).get("ai_assist"),
+    }
+
+
+# Optional built SPA hosting for single-process local distribution
+_DIST_DIR = os.path.join(APP_DIR, "web", "dist")
+if os.environ.get("PRO_SCRIPTS_SERVE_WEB", "1") != "0" and os.path.isdir(_DIST_DIR):
+    app.mount("/", StaticFiles(directory=_DIST_DIR, html=True), name="web")
 
 
 def main():

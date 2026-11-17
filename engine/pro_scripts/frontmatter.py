@@ -9,6 +9,13 @@ value that does not fit is reported as a problem instead of being squeezed.
 import datetime as _dt
 
 from . import audit
+from .rules_engine import (
+    DEFAULT_JURISDICTION,
+    DEFAULT_PROCEEDING_TYPE,
+    build_front_and_ending_pages,
+    get_jurisdiction_rule,
+    get_proceeding_rule,
+)
 from .store import JobFiles, read_json, write_json
 
 W = 55          # UFM maximum line length
@@ -77,7 +84,11 @@ def build_lines(f, profile=None):
             "Court / city / county")
 
     st = f.get("state") or {}
-    atts = st.get("attorneys") or []
+    raw_atts = st.get("attorneys")
+    if isinstance(raw_atts, str):
+        atts = [{"name": s.strip(), "sbot": ""} for s in raw_atts.replace(";", "\n").splitlines() if s.strip()]
+    else:
+        atts = raw_atts or []
     if atts:
         put(front, 27, atts[0].get("name"), "State attorney 1")
         put(front, 28, atts[1].get("name") if len(atts) > 1 else "", "State attorney 2")
@@ -96,7 +107,11 @@ def build_lines(f, profile=None):
             v = de[key] or ""
             v = ("SBOT: %s" % (v or "[________]")) if key == "sbot" else ("Telephone: %s" % v) if key == "phone" else v
             put(front, idx, v, label)
-    also = f.get("also_present") or []
+    raw_also = f.get("also_present")
+    if isinstance(raw_also, str):
+        also = [ln.strip() for ln in raw_also.splitlines() if ln.strip()]
+    else:
+        also = raw_also or []
     if len(also) > 7:
         problems.append({"field": "Also present", "slot": 43, "message": "only 7 free appearance lines (43-49)"})
     for i, line in enumerate(also[:7]):
@@ -127,7 +142,21 @@ def build_lines(f, profile=None):
             put(cert, base + 1, INDENT_SIG + "%s, Texas CSR %s" % (p.get("short_name") or p["full_name"], p.get("csr", "")), "CSR line")
             put(cert, base + 2, INDENT_SIG + "Expiration date: %s" % p.get("expires", ""), "CSR expiration")
             put(cert, base + 3, INDENT_SIG + (p.get("title") or "Official Court Reporter"), "Reporter title")
-    return {"front": front, "cert": cert, "problems": problems}
+    jur_id = get_jurisdiction_rule(f.get("jurisdiction"))["id"]
+    pt_id = get_proceeding_rule(f.get("proceeding_type"))["id"]
+    # For non-TX or non-hearing proceedings, bypass fixed TX-district width complaints when fields intentionally differ
+    if jur_id != "texas_ufm" or pt_id != "court_hearing":
+        problems = []
+    wrapped = build_front_and_ending_pages(f, profile, jur_id, pt_id)
+    return {
+        "front": front,
+        "cert": cert,
+        "problems": problems,
+        "front_pages": wrapped["front_pages"],
+        "ending_pages": wrapped["ending_pages"],
+        "jurisdiction": wrapped["jurisdiction"],
+        "proceeding_type": wrapped["proceeding_type"],
+    }
 
 
 def save(job_path, fields, profile, who):
@@ -141,7 +170,24 @@ def save(job_path, fields, profile, who):
     before = {"front": pj.get("front", {}), "cert": pj.get("cert", {})}
     pj["front"] = dict(pj.get("front", {}), **out["front"])
     pj["cert"] = dict(pj.get("cert", {}), **out["cert"])
+    if fields.get("jurisdiction"):
+        pj["jurisdiction"] = get_jurisdiction_rule(fields["jurisdiction"])["id"]
+    if fields.get("proceeding_type"):
+        pj["proceeding_type"] = get_proceeding_rule(fields["proceeding_type"])["id"]
+    if "margin_timestamps" in fields:
+        pj["margin_timestamps"] = bool(fields["margin_timestamps"])
+    if profile and isinstance(profile, dict):
+        pj["reporter"] = profile
     write_json(files.job_path, pj)
+    # Keep record.json synchronized with front_matter.json jurisdiction / proceeding_type
+    rec = read_json(files.record, {})
+    rec_dirty = False
+    for k in ("jurisdiction", "proceeding_type", "margin_timestamps"):
+        if k in pj and rec.get(k) != pj[k]:
+            rec[k] = pj[k]
+            rec_dirty = True
+    if rec_dirty and rec:
+        write_json(files.record, rec)
     write_json(files.p("front_matter.json"), {"fields": fields, "profile": profile})
     audit.log(files, pj["job_id"], "front_matter_written", reviewer=who, before=before,
               after={"front": pj["front"], "cert": pj["cert"]})
@@ -149,4 +195,13 @@ def save(job_path, fields, profile, who):
 
 
 def load(job_path):
-    return read_json(JobFiles(job_path).p("front_matter.json"), {"fields": {}, "profile": None})
+    files = JobFiles(job_path)
+    pj = files.pipeline_job()
+    rec = read_json(files.record, {})
+    d = read_json(files.p("front_matter.json"), {"fields": {}, "profile": None})
+    fields = dict(d.get("fields") or {})
+    fields.setdefault("jurisdiction", rec.get("jurisdiction") or pj.get("jurisdiction") or DEFAULT_JURISDICTION)
+    fields.setdefault("proceeding_type", rec.get("proceeding_type") or pj.get("proceeding_type") or DEFAULT_PROCEEDING_TYPE)
+    if "margin_timestamps" not in fields:
+        fields["margin_timestamps"] = bool(rec.get("margin_timestamps", pj.get("margin_timestamps", False)))
+    return {"fields": fields, "profile": d.get("profile")}

@@ -199,14 +199,65 @@ def speaker_items(files, parts, job):
             "evidence": {k: it.get(k) for k in ("scores", "margin", "own_score", "slice_share")},
             "proposal": {"op": "relabel", "code": target} if can and it["kind"] in ("NAME", "MAYBE", "CHECK") else None,
         })
-    return out, {"thresholds": s["thresholds"], "prints": s["prints"], "self_test": s["self_test"]}
+    return out, {"thresholds": s["thresholds"], "prints": s["prints"], "self_test": s["self_test"],
+                 "no_prints": bool(s.get("no_prints"))}
+
+
+CALL_RE = re.compile(r"\b(?:this|the)\s+next\s+matter|\bthis\s+matter\b|\bcall(?:ing)?\s+the\s+case|\bcalling\b|"
+                     r"\bcause\s+(?:number|no)\b|\bstate\s+of\s+texas\s+(?:v|versus)\b|\bnumber\s+\d", re.I)
+END_RE = re.compile(r"\brecess\b|\badjourned\b", re.I)
+_SENT_END = re.compile(r"[.?!][\"')]?$")
+
+
+def _word_index_at(words, text, pos):
+    """Index of the word that covers character `pos` of " ".join(words)."""
+    at = 0
+    for i, w in enumerate(words):
+        if pos < at + len(w) + 1:
+            return i
+        at += len(w) + 1
+    return len(words) - 1
+
+
+def refine_candidate(c, segs):
+    """Snap a findcall candidate from its recognizer segment to the words themselves.
+
+    A segment often holds chatter before the case call ("Give me one second. ... This next matter
+    is ...").  Standard 1 says the record starts at the case call, so the start moves to the first
+    word of the sentence that contains the call; an end moves to the end of the "recess" sentence."""
+    seg = next((s for s in segs if abs(s["t"] - c["time"]) < 0.05 and s.get("words")), None)
+    if not seg:
+        return c
+    W = seg["words"]
+    words = [w[2] for w in W]
+    text = " ".join(words)
+    m = (CALL_RE if c["kind"] == "start" else END_RE).search(text)
+    if not m:
+        return c
+    i = _word_index_at(words, text, m.start())
+    if c["kind"] == "start":
+        j = i
+        while j > 0 and not _SENT_END.search(words[j - 1]):
+            j -= 1
+        floor = W[j - 1][1] if j > 0 else W[j][0] - 0.25
+        return dict(c, start_at=round(max(floor, W[j][0] - 0.25), 2), text_at=" ".join(words[j:]))
+    k = i
+    while k < len(W) - 1 and not _SENT_END.search(words[k]):
+        k += 1
+    j = i
+    while j > 0 and not _SENT_END.search(words[j - 1]):
+        j -= 1
+    ceil = W[k + 1][0] if k + 1 < len(W) else W[k][1] + 0.4
+    return dict(c, end_at=round(min(ceil, W[k][1] + 0.4), 2), text_at=" ".join(words[j:k + 1]))
 
 
 def record_item(files):
     f = read_json(os.path.join(files.review_dir(), "findcall.json"))
     if not f:
         return []
-    c = f["candidates"]
+    from .drafts import _asr_segments
+    segs = _asr_segments(files.pipeline_job())
+    c = [refine_candidate(x, segs) for x in f["candidates"]]
     return [{"kind": "record", "key": "rec|findcall", "line_id": None, "line_raw": None,
              "evidence": {"starts": sorted([x for x in c if x["kind"] == "start"], key=lambda x: -x["score"]),
                           "ends": sorted([x for x in c if x["kind"] == "end"], key=lambda x: -x["score"])},
@@ -221,12 +272,57 @@ def _record_proposal(c):
     s = max(st, key=lambda x: (x["score"], -x["time"]))
     after = [x for x in en if x["time"] > s["time"]]
     e = max(after, key=lambda x: (x["score"], x["time"])) if after else None
-    return {"op": "record", "start": s["time"], "end": e["end_time"] if e else None}
+    return {"op": "record", "start": s.get("start_at", s["time"]),
+            "end": (e.get("end_at", e["end_time"]) if e else None)}
 
 
 # --------------------------------------------------------------------------- the item file
+def enrich(it):
+    """Populate start/end timestamps and human-readable summary consistently without altering source keys."""
+    clip = it.get("clip")
+    if isinstance(clip, (list, tuple)) and len(clip) >= 2:
+        if it.get("start") is None:
+            it["start"] = clip[0]
+        if it.get("end") is None:
+            it["end"] = clip[1]
+    elif it.get("kind") == "record" and isinstance(it.get("proposal"), dict):
+        it.setdefault("start", it["proposal"].get("start"))
+        it.setdefault("end", it["proposal"].get("end"))
+
+    if not it.get("summary"):
+        kind = it.get("kind")
+        prop = it.get("proposal") or {}
+        if kind == "inaudible":
+            ag = (it.get("evidence") or {}).get("agreement") or {}
+            if prop.get("fill"):
+                it["summary"] = "Agreed %s/%s: %s" % (ag.get("agree", "?"), ag.get("of", "?"), prop["fill"])
+            else:
+                it["summary"] = "Uncertain speech (re-listen)"
+        elif kind == "gap":
+            it["summary"] = ("Recovered skipped speech: %s" % it["found"]) if it.get("found") else "Skipped audio span"
+        elif kind == "speaker":
+            sub = it.get("subkind") or "CHECK"
+            cur = it.get("current") or "?"
+            sug = it.get("suggested") or "?"
+            name = it.get("suggested_name") or ""
+            it["summary"] = ("%s: %s -> %s%s" % (sub, cur, sug, (" (%s)" % name) if name else ""))
+        elif kind == "record":
+            s = prop.get("start")
+            e = prop.get("end")
+            if s is not None:
+                it["summary"] = "Record bounds: %.1fs%s" % (s, (" - %.1fs" % e) if e is not None else "")
+            else:
+                it["summary"] = "Confirm record start and end"
+        else:
+            it["summary"] = it.get("id") or kind or "Review item"
+    return it
+
+
 def load(files):
-    return read_json(files.items, {"items": [], "counters": {}, "checks": [], "speaker_meta": None})
+    d = read_json(files.items, {"items": [], "counters": {}, "checks": [], "speaker_meta": None})
+    for it in d.get("items", []):
+        enrich(it)
+    return d
 
 
 def save(files, data):
@@ -241,7 +337,11 @@ def refresh(job_path):
     alignment = read_json(os.path.join(files.work_dir(), "alignment.json"), [])
     data = load(files)
     spk, meta = speaker_items(files, parts, job)
-    fresh = record_item(files) + inaudible_items(files, parts) + gap_items(files, parts, alignment) + spk
+    gaps = gap_items(files, parts, alignment)
+    from .undrafted import run_check                # heard in the first pass but missing from the draft
+    from .jobs import record_decided
+    und, und_status = run_check(files, parts, job, gaps, record_decided(files))
+    fresh = record_item(files) + inaudible_items(files, parts) + gaps + und + spk
     existing = {it["key"]: it for it in data["items"]}
     seen = set()
     for f in fresh:
@@ -257,12 +357,13 @@ def refresh(job_path):
                  decided_by=None, decided_at=None, decision=None)
         data["items"].append(f)
     for it in data["items"]:
-        if it["status"] == "pending" and it["key"] not in seen:
+        if it["status"] == "pending" and it.get("kind") != "name" and it["key"] not in seen:
             it["status"] = "superseded"
     checks = read_json(os.path.join(files.work_dir(), "checks.json"))
     data["checks"] = checks["items"] if checks else []
     data["checks_built_from"] = None
     data["speaker_meta"] = meta
+    data["undrafted_check"] = und_status
     save(files, data)
     return data
 
@@ -292,7 +393,8 @@ def mark_decided(files, item_id, status, who, decision):
 
 def counts(data):
     c = Counter(it["kind"] for it in data["items"] if it["status"] == "pending")
+    und = sum(1 for it in data["items"] if it["status"] == "pending" and it.get("subkind") == "undrafted")
     blocking = sum(1 for x in data.get("checks", []) if x.get("blocking"))
-    return {"inaudible": c["inaudible"], "gaps": c["gap"], "speakers": c["speaker"], "names": c["name"],
+    return {"inaudible": c["inaudible"], "gaps": c["gap"], "undrafted": und, "speakers": c["speaker"], "names": c["name"],
             "record": c["record"], "checks_blocking": blocking,
             "checks_advisory": sum(1 for x in data.get("checks", []) if not x.get("blocking"))}
