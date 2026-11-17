@@ -449,6 +449,13 @@ class RunStage(BaseModel):
     args: list[str] = []
 
 
+@app.get("/api/jobs/{job_id}/metrics")
+def job_metrics(job_id: str, idle_cap_s: int = 300, timeline: bool = False):
+    """E-12: machine time, human time, waiting and flag counts for one job.  Ids, counts and times only."""
+    from . import metrics
+    return metrics.job_metrics(jp(job_id), idle_cap_s=idle_cap_s, timeline=timeline)
+
+
 @app.get("/api/jobs/{job_id}/stages")
 def get_stages(job_id: str):
     files = JobFiles(jp(job_id))

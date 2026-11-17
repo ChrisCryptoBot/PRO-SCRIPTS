@@ -6,6 +6,7 @@
 (run as:  <app venv python> -m pro_scripts.cli ...   from PRO_SCRIPTS_APP\\engine)
 """
 import argparse
+import json
 import sys
 import time
 
@@ -57,6 +58,11 @@ def main(argv=None):
     a = sub.add_parser("status")
     a.add_argument("job_id")
     a.add_argument("--watch", action="store_true")
+    m = sub.add_parser("metrics", help="how long the machine, the person and the waiting took (no transcript text)")
+    m.add_argument("job_id")
+    m.add_argument("--json", action="store_true")
+    m.add_argument("--timeline", action="store_true", help="include every human action with the time since the last one")
+    m.add_argument("--idle-cap", type=int, default=300, help="a gap longer than this many seconds is a break (default 300)")
     i = sub.add_parser("import")
     i.add_argument("job_json")
     i.add_argument("--who", required=True)
@@ -82,6 +88,10 @@ def main(argv=None):
             if not o.watch:
                 break
             time.sleep(2)
+    elif o.cmd == "metrics":
+        from . import metrics
+        m = metrics.job_metrics(reg.path_of(o.job_id), idle_cap_s=o.idle_cap, timeline=o.timeline)
+        print(json.dumps(m, indent=1) if o.json else metrics.format_report(m))
     elif o.cmd == "import":
         print(jobs.import_job(S, reg, o.job_json, o.who))
 

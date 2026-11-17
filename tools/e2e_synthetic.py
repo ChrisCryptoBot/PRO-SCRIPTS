@@ -14,7 +14,8 @@ import time
 
 import httpx
 
-API = "http://127.0.0.1:8770/api"
+import os
+API = os.environ.get("PRO_SCRIPTS_API", "http://127.0.0.1:8770/api")      # point this at an ISOLATED engine, never your own
 WHO = "E2E Tester"
 c = httpx.Client(timeout=60)
 
@@ -120,6 +121,16 @@ def main(job_json):
                                                      "profile": {"full_name": "Pat Example", "csr": "0000", "expires": "1/31/2030"}})
     print("front matter written")
 
+    # the delivery gate also wants the name check to have run against the case's expected names
+    sc = call("POST", "/jobs/%s/assist/glossary-scan" % job, json={"who": WHO, "extra_terms": [
+        "Reyes", "Grant", "Hollis", "Stone"]})
+    print("name check:", sc)
+    for it in call("GET", "/jobs/%s/items" % job)["items"]:
+        if it["kind"] == "name" and it["status"] == "pending":
+            call("POST", "/jobs/%s/items/%s/decide" % (job, it["id"]),
+                 json={"who": WHO, "action": "keep", "note": "listened: spelling is right"})
+            print("  decided %s: keep" % it["id"])
+
     b = call("POST", "/jobs/%s/build" % job, json={"who": WHO, "pdf": True})
     wait_stage(job, "build")
     time.sleep(1)
@@ -139,6 +150,13 @@ def main(job_json):
     pages = call("GET", "/jobs/%s/pages" % job)
     print("page view: %d body pages, alignment %s, timed lines %d" % (
         len(pages["pages"]), pages["alignment"], sum(1 for p in pages["pages"] for l in p["lines"] if l["start"] is not None)))
+    m = call("GET", "/jobs/%s/metrics" % job)
+    out = os.environ.get("PRO_SCRIPTS_METRICS_OUT")
+    if out:
+        json.dump(m, open(out, "w"), indent=1)
+    print("metrics: real-time factor %s | human min/audio hour %s | items %s decided | median %ss/item | idle %s min" % (
+        m["machine"]["real_time_factor"], m["human"]["minutes_per_audio_hour"], m["items"]["decided"],
+        m["items"]["seconds_per_item"]["median"], m["idle"]["minutes"]))
     print("E2E PASS")
 
 

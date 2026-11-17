@@ -62,7 +62,7 @@ When something goes wrong the app stops, says so in plain words, and hands the s
 | Cloud wallet | Scripted lifecycle (sign-up, top-up, reserve, settle, replay, abuse cases): no double charge. Simulated providers only. |
 | Local hardening | Only local host names served; audio uploads limited to audio types; bad uploads return a clear 400. |
 | Windows long paths | Run log names capped; a run that cannot start is closed as failed, never left "queued". Interrupted runs are closed at startup. |
-| Tests | Engine 126, cloud 5, web 37, plus `tsc -b` and `vite build`: all pass. (Updated Phase 2.) |
+| Tests | Engine 139, cloud 5, web 37, plus `tsc -b` and `vite build`: all pass. (Updated Phase 3.) |
 
 ### Known caveats
 
@@ -243,6 +243,24 @@ These must be recorded per job before anything is optimized (E-12). Baselines ar
 | First-pass delivery rate | Share of jobs delivered without a re-run | Rises over time |
 | Idle time | Minutes a job waits for a person to start the next step | Near 0 for automatic stages |
 | Cost of doubt | Extra machine time spent re-decoding uncertain spots | Reported, not hidden |
+
+### Baseline measured 2026-11-17 (E-12): synthetic job only, NOT the reference hearing
+
+How: `tools/e2e_synthetic.py` walks the whole path on the fictional 2-minute synthetic hearing (isolated engine on its own port, scratch folders), then `python -m pro_scripts.cli metrics <job_id>` (or `GET /api/jobs/<id>/metrics`) reads it back. Two complete runs, both PASS through delivery.
+
+| Measure | Result (synthetic, CPU, `medium.en`) | How to read it |
+|---|---|---|
+| Audio length | 2.0 min | |
+| Machine minutes to review-ready | about 4.0 in both runs | Stage times moved between runs (transcribe 18 s then 106 s) but the total did not: the first model load of each stage dominates on a short file |
+| Real-time factor | about 1.9 to 2.0 | **Not comparable to the 0.5 quoted for the reference hearing.** On 2 minutes of audio the fixed cost of loading models in every stage swamps the per-minute cost. Use it only to compare the same file before and after a change |
+| Human minutes per audio hour | 6.6 | **Meaningless here:** the script made 12 decisions in about 12 seconds. The measure works; the number needs a person |
+| Seconds per review item | median 1 s, 90th percentile 4 s (n = 3) | Same: scripted, not a reviewer |
+| Idle minutes | 0.0 | The script starts the next step at once |
+| Retried or failed runs | 0 | |
+
+**Reference hearing: not measured.** It needs a person, about an hour of CPU, and a redirected copy: copy `job.json` and the audio into a scratch folder, point `out_docx`, `work_dir` and `review_dir` there the way `tools/verify_reference.py` does, import the copy into an isolated engine (own port and settings file, scratch `jobs_root`, `data_root`, `delivery_dir`), run the chain and review it as normal, then run the metrics command. Never run the build on the original job (it overwrites a delivered file).
+
+What the report does and does not measure (E-12): stage queue time, start, end, duration, attempts and exit status come from the stage log; human actions and the time between them come from the audit log, with time the machine was running taken out of each gap and gaps over 5 minutes counted as breaks. There is no "item shown" event, so reading time before a person's first action is not counted: human minutes are an estimate, and a floor. The report holds ids, counts and times only (tested: no transcript text, names or notes come out).
 
 ### Where the current system is below this standard
 
@@ -493,7 +511,7 @@ Status: **NOT STARTED.**
 | **E-9** | Progressive availability: review early pages while later stages run | Should | NOT STARTED |
 | **E-10** | No idle waiting: the person is notified only when a decision is needed; queue priorities for rush jobs; time estimates shown up front | Should | NOT STARTED |
 | **E-11** | Capacity: queue limits and per-job resource preflight tied to M-6 | Should | NOT STARTED |
-| **E-12** | Instrumentation: every stage and every human action timed in the audit log; baseline measured on the reference hearing **before** any optimization | Must (do first) | NOT STARTED: stage durations stored; human time is not |
+| **E-12** | Instrumentation: every stage and every human action timed in the audit log; baseline measured on the reference hearing **before** any optimization | Must (do first) | PARTIAL (2026-11-17): instrumentation DONE (`pro_scripts/metrics.py`, `cli metrics`, `GET /api/jobs/{id}/metrics`, 13 tests); synthetic baseline recorded in 7A; baseline on the reference hearing NOT yet measured |
 
 Order for E items: **E-12 first** (you cannot improve what you do not measure), then E-2 and E-1 (intake and the editable prompt), then E-3 and E-7 (the unattended chain and name checks), then E-4 (speed), then the rest. Every E item is accepted only under the speed-and-accuracy rule in 7A.
 
