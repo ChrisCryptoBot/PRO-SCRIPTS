@@ -66,6 +66,10 @@ export interface StageRow {
   /** One plain sentence about why the step failed. The full traceback is only in the step's log (error_log). */
   error_summary?: string;
   error_log?: string;
+  /** One plain line when the step was run again or fell back (smaller model, Word file only). */
+  attention?: string;
+  retried?: boolean;
+  degraded?: { what: string; note: string };
   detail?: string;
   ready?: boolean;
   blocked_reason?: string;
@@ -137,6 +141,8 @@ export interface VersionRow {
   blocking?: number;
   advisory?: number;
   stale?: boolean;
+  /** Set when the PDF could not be made and only the Word file exists for this copy. */
+  degraded?: { what: string; note: string };
 }
 
 export type FormatJurisdictionId =

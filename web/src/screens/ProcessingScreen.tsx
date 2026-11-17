@@ -674,6 +674,11 @@ export const ProcessingScreen: React.FC<ProcessingScreenProps> = ({
                     {!st.ready && st.status !== 'done' && st.blocked_reason && (
                       <div style={{ fontSize: 11.5, color: 'var(--color-muted)', marginTop: 2 }}>{st.blocked_reason}</div>
                     )}
+                    {st.attention && (
+                      <div data-testid="stage-attention" style={{ fontSize: 11.5, color: 'var(--status-amber-fg, #92400E)', marginTop: 2 }}>
+                        {st.attention}
+                      </div>
+                    )}
                     {failed && (st.error_summary || (st.error_tail && st.error_tail.length > 0)) && (
                       <div style={{ fontSize: 11.5, color: 'var(--status-red-fg)', marginTop: 2 }}>
                         {st.error_summary ?? st.error_tail![st.error_tail!.length - 1]}

@@ -36,3 +36,6 @@ desktop.ini
 
 # Local-only prompts and notes (never commit)
 _local/
+
+# TypeScript incremental build state
+*.tsbuildinfo

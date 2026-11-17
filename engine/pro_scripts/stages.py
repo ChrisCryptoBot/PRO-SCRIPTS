@@ -19,7 +19,7 @@ import traceback
 
 from . import audit
 from .parts import parts_hash
-from .store import JobFiles, append_jsonl, now_iso, read_json, read_jsonl
+from .store import JobFiles, append_jsonl, atomic_write_text, now_iso, read_json, read_jsonl
 
 # "draft" runs inside the engine (drafts.py), every other stage is `crp.py <job> <stage>`
 STAGES = ["transcribe", "findcall", "gaps", "draft", "align", "recover", "speakers", "build"]
@@ -229,11 +229,110 @@ def friendly_failure(tail):
     return "This step stopped unexpectedly. Run it again; if it fails again, open Technical details and send them along."
 
 
+# --------------------------------------------------------------------------- retry and degrade (M-3)
+# A transcribe run that dies of out-of-memory or a model-load error is tried ONCE more with the next model size
+# down.  The pipeline resumes from its own checkpoint, so finished windows are kept.  A build whose PDF step
+# fails is tried once more, then built as a Word file only, and that fact travels with the version.
+_MODEL_FAMILIES = ("large", "medium", "small", "base", "tiny")
+_SMALLER = {"large": "medium.en", "medium": "small.en", "small": "base.en"}
+_MEMORY = r"MemoryError|out of memory|Not enough memory|std::bad_alloc"
+_MODEL_LOAD = r"huggingface|Hugging Face|LocalEntryNotFoundError|Unable to open file|Error loading|could not load.*model"
+_PDF_FAILURE = r"soffice|LibreOffice|TimeoutExpired|timed out|convert-to|pdf"
+
+
+def smaller_model(name):
+    """The next model size down, or None when there is nothing smaller to try."""
+    name = (name or "medium.en").strip()
+    for fam in _MODEL_FAMILIES:
+        if fam in name.lower():
+            return _SMALLER.get(fam)
+    return "small.en"
+
+
+def _arg_value(args, flag, default=None):
+    return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else default
+
+
+def _with_arg(args, flag, value):
+    args = list(args)
+    if flag in args and args.index(flag) + 1 < len(args):
+        args[args.index(flag) + 1] = value
+    else:
+        args += [flag, value]
+    return args
+
+
+def _asr_cache(job_id, tag="main"):
+    home = os.path.join(os.path.expanduser("~"), ".court-pipeline", "cache", job_id)
+    return os.path.join(home, "asr_%s.jsonl" % tag)
+
+
+def trim_unfinished_window(job_id, tag="main"):
+    """A crash in the middle of a window can leave some of its lines in the cache although the checkpoint has not
+    moved past it; resuming would then write that window twice.  Drop every line at or after the checkpoint.
+    Returns the checkpoint in minutes (None when there is none)."""
+    p = _asr_cache(job_id, tag)
+    try:
+        done_s = float(open(p + ".done").read())
+    except (OSError, ValueError):
+        return None
+    try:
+        keep = []
+        for ln in open(p, encoding="utf-8").read().splitlines():
+            try:
+                if float(json.loads(ln).get("c", 0)) * 60 < done_s - 1e-6:
+                    keep.append(ln)
+            except ValueError:
+                continue                                   # a half-written last line
+        atomic_write_text(p, "".join(k + "\n" for k in keep))
+    except OSError:
+        pass
+    return round(done_s / 60.0, 1)
+
+
+def plan_retry(stage, args, tail_text, job_id, attempt):
+    """What to do after a failed attempt: None (give up) or {"args", "reason", "kind", "note", ...}."""
+    if stage == "transcribe" and attempt == 1:
+        reason = "out_of_memory" if re.search(_MEMORY, tail_text, re.I) else (
+            "model_load" if re.search(_MODEL_LOAD, tail_text, re.I) else None)
+        if not reason:
+            return None
+        old = _arg_value(args, "--model", "medium.en")
+        new = smaller_model(old)
+        if not new:
+            return None
+        resumed = trim_unfinished_window(job_id)
+        why = "ran out of memory" if reason == "out_of_memory" else "could not load the speech model"
+        note = "Transcription %s, so it was run again with a smaller model (%s instead of %s)%s." % (
+            why, new, old, (", keeping the first %s minutes already done" % resumed) if resumed else "")
+        return {"args": _with_arg(args, "--model", new), "reason": reason, "kind": "retried", "model_from": old,
+                "model_to": new, "resumed_at_min": resumed, "note": note}
+    if stage == "build" and "--no-pdf" not in args and re.search(_PDF_FAILURE, tail_text, re.I):
+        if attempt == 1:
+            return {"args": list(args), "reason": "pdf_failed", "kind": "retried",
+                    "note": "The PDF step failed, so the build was run again once."}
+        if attempt == 2:
+            return {"args": list(args) + ["--no-pdf"], "reason": "pdf_failed", "kind": "degraded",
+                    "note": "The PDF could not be made, so only the Word file (.docx) was produced. "
+                            "No PDF exists for this version; do not send one."}
+    return None
+
+
+def _log_tail_text(log, n=60):
+    try:
+        return "\n".join(open(log, encoding="utf-8", errors="replace").read().splitlines()[-n:])
+    except OSError:
+        return ""
+
+
 def run_file(files, folder, run_id, ext):
     """Path of a run's log/progress file.  Runs recorded by older builds used the long name; read those too."""
     new = files.p(folder, run_stem(run_id) + ext)
     old = files.p(folder, run_id.replace(":", "_") + ext)
     return old if (not os.path.exists(new) and os.path.exists(old)) else new
+
+
+POLL_S = 1.0      # how often a running stage is checked (tests make it short)
 
 
 class Runner:
@@ -321,6 +420,34 @@ class Runner:
                 except Exception:
                     pass
 
+    def _exec(self, cmd, env, log, files, job_id, stage, run_id, prog, t0, ih, attempt, plan):
+        """One attempt of a stage as its own process.  Later attempts append to the same log."""
+        with open(log, "w" if attempt == 1 else "a", encoding="utf-8") as lf:
+            if attempt > 1:
+                lf.write("\n--- attempt %d: %s ---\n" % (attempt, plan["note"] if plan else ""))
+                lf.flush()
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            self.proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=env,
+                                         cwd=self.s.pipeline_dir, creationflags=flags)
+            self.current = run_id
+            rec = {"run_id": run_id, "status": "running", "pid": self.proc.pid}
+            if attempt == 1:
+                rec.update({"started_at": now_iso(), "started_ts": t0, "input_sha256": ih,
+                            "log": os.path.relpath(log, files.dir)})
+            append_jsonl(files.stages, rec)
+            self.publish({"type": "stage_started", "job_id": job_id, "stage": stage, "run_id": run_id})
+            last = None
+            while self.proc.poll() is None:
+                time.sleep(POLL_S)
+                p = read_json(prog) if os.path.exists(prog) else None
+                if p and p != last:
+                    last = p
+                    self.publish({"type": "stage_progress", "job_id": job_id, "stage": stage, "run_id": run_id,
+                                  "progress": p, "eta_s": eta(p, {"started_ts": t0})})
+            code = self.proc.returncode
+        tail = open(log, encoding="utf-8", errors="replace").read().splitlines()[-12:]
+        return code, tail
+
     def _run(self, job_path, stage, run_id, run_by, args, env_extra):
         files = JobFiles(job_path)
         job_id = files.pipeline_job()["job_id"]
@@ -333,35 +460,40 @@ class Runner:
         os.makedirs(os.path.dirname(log), exist_ok=True)
         env = dict(os.environ, CRP_PROGRESS_FILE=prog, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
         env.update(env_extra)
-        cmd = [self.s.pipeline_python, self.s.crp, job_path] + args
         ih = input_hash(files)
         t0 = time.time()
-        with open(log, "w", encoding="utf-8") as lf:
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            self.proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=env,
-                                         cwd=self.s.pipeline_dir, creationflags=flags)
-            self.current = run_id
-            append_jsonl(files.stages, {"run_id": run_id, "status": "running", "started_at": now_iso(),
-                                        "started_ts": t0, "pid": self.proc.pid, "input_sha256": ih,
-                                        "log": os.path.relpath(log, files.dir)})
-            self.publish({"type": "stage_started", "job_id": job_id, "stage": stage, "run_id": run_id})
-            last = None
-            while self.proc.poll() is None:
-                time.sleep(1.0)
-                p = read_json(prog) if os.path.exists(prog) else None
-                if p and p != last:
-                    last = p
-                    self.publish({"type": "stage_progress", "job_id": job_id, "stage": stage, "run_id": run_id,
-                                  "progress": p, "eta_s": eta(p, {"started_ts": t0})})
-            code = self.proc.returncode
+        attempt, plan, retries = 1, None, []
+        while True:
+            cmd = [self.s.pipeline_python, self.s.crp, job_path] + args
+            code, tail = self._exec(cmd, env, log, files, job_id, stage, run_id, prog, t0, ih, attempt, plan)
+            if code == 0 or run_id in self._cancel:
+                break
+            plan = plan_retry(stage, args, "\n".join(tail) + "\n" + _log_tail_text(log), job_id, attempt)
+            if not plan:
+                break
+            retries.append(plan)
+            args, attempt = plan["args"], attempt + 1
+            append_jsonl(files.stages, {"run_id": run_id, "retried": True, "attempts": attempt,
+                                        "retry": {k: v for k, v in plan.items() if k != "args"}})
+            audit.log(files, job_id, "stage_retry", reviewer=run_by, stage=stage, run_id=run_id, attempt=attempt,
+                      reason=plan["reason"], note=plan["note"])
+            self.publish({"type": "stage_retry", "job_id": job_id, "stage": stage, "run_id": run_id,
+                          "note": plan["note"]})
         self.current, self.proc = None, None
         status = "cancelled" if run_id in self._cancel else ("done" if code == 0 else "failed")
-        tail = open(log, encoding="utf-8", errors="replace").read().splitlines()[-12:]
         fin = {"run_id": run_id, "status": status, "finished_at": now_iso(), "exit": code,
                "duration_s": round(time.time() - t0, 1), "output_sha256": input_hash(files),
                "parts_sha256": parts_hash(files.parts_dir()) if os.path.isdir(files.parts_dir()) else None}
+        if retries:
+            last = retries[-1]
+            fin["attention"] = last["note"] + (" It failed again." if status == "failed" else "")
+            if status == "done" and last["kind"] == "degraded":
+                fin["degraded"] = {"what": "pdf", "note": last["note"]}
         if status == "failed":
             fin["error_summary"] = friendly_failure(tail)          # what the app shows
+            if retries:
+                fin["error_summary"] += " It was already tried again (%s) and failed the same way." % (
+                    "with a smaller model" if stage == "transcribe" else "once more")
             fin["error_tail"] = [fin["error_summary"]]
             fin["error_log"] = os.path.relpath(log, files.dir)     # the full traceback is in this file
         append_jsonl(files.stages, fin)

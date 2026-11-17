@@ -562,7 +562,14 @@ export const ChecksGateTab: React.FC<ChecksGateTabProps> = ({
                       return (
                         <tr key={v.version}>
                           <td className="tnum"><b>Copy #{v.version}</b></td>
-                          <td className="tnum">{v.pages ?? '—'} pages</td>
+                          <td className="tnum">
+                            {v.pages ?? '—'} pages
+                            {v.degraded && (
+                              <div role="alert" data-testid="version-degraded" style={{ fontSize: 11.5, color: 'var(--status-red-fg)', fontWeight: 600, marginTop: 2 }}>
+                                {v.degraded.note}
+                              </div>
+                            )}
+                          </td>
                           <td>
                             <StatusLabel
                               tone={v.stale ? 'accent' : 'ink'}

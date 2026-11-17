@@ -62,7 +62,7 @@ When something goes wrong the app stops, says so in plain words, and hands the s
 | Cloud wallet | Scripted lifecycle (sign-up, top-up, reserve, settle, replay, abuse cases): no double charge. Simulated providers only. |
 | Local hardening | Only local host names served; audio uploads limited to audio types; bad uploads return a clear 400. |
 | Windows long paths | Run log names capped; a run that cannot start is closed as failed, never left "queued". Interrupted runs are closed at startup. |
-| Tests | Engine 112, cloud 5, web 30, plus `tsc -b` and `vite build`: all pass. (Updated Phase 1.5c.) |
+| Tests | Engine 126, cloud 5, web 37, plus `tsc -b` and `vite build`: all pass. (Updated Phase 2.) |
 
 ### Known caveats
 
@@ -119,14 +119,14 @@ Status: **DONE (verified 2026-11-17).** The delivery gate strictly enforces eigh
 
 | Stage | Failure mode | Required fallback | Status |
 |---|---|---|---|
-| Transcribe | Out of memory, corrupt file, model missing | Retry once with a smaller model and shorter windows; if it still fails, stop with a plain sentence. Never produce a partial transcript marked complete. | PARTIAL: plain sentence done; retry-smaller not built |
+| Transcribe | Out of memory, corrupt file, model missing | Retry once with a smaller model and shorter windows; if it still fails, stop with a plain sentence. Never produce a partial transcript marked complete. | PARTIAL (M-3, 2026-11-17): retries once with the next smaller model after an out-of-memory or model-load error and keeps finished windows; "shorter windows" NOT built (window length is fixed inside the shared pipeline, `asr.py`, and was left alone). |
 | Find case call | No confident match | Ask a person to set the start; keep the record unconfirmed; gate stays blocked | DONE |
 | Skipped-speech sweep | Sweep fails or is skipped | Item shows FAILED / NOT RUN, never "0 pending"; delivery blocked | DONE (see M-1) |
 | Heard-but-not-drafted | Check cannot run (no first-pass cache) | Shows NOT RUN, not "nothing found"; runs via `items.refresh()`, explicit state tracking | DONE (see M-1) |
 | Inaudible recovery | Decodes disagree | Keep `(inaudible)`, surface the clip | DONE |
 | Speaker check | Too little speech to enroll a voice | Mark "not voice-checked" (fails gate if prints missing or self-test <= 90%) | DONE (see M-1) |
 | Optional LLM / hosted ASR | Timeout, rate limit, bad JSON | Skip and continue (off the critical path); retry with backoff; validate and discard malformed output | N/A (neither is in the app) |
-| Build and PDF | LibreOffice hangs, page count off | Retry on a temp copy; if still failing, deliver DOCX only with a loud warning | PARTIAL: page count verified; DOCX-only fallback not built |
+| Build and PDF | LibreOffice hangs, page count off | Retry on a temp copy; if still failing, deliver DOCX only with a loud warning | DONE (M-3, 2026-11-17): one retry, then Word-only with a loud warning on the version, the checklist and the delivery record. Proved with a fake pipeline; a real LibreOffice hang has not been staged. |
 | Export | Draft not cleared by the gate | Output carries a visible "DRAFT: NOT CERTIFIED" marker (TXT, RTF, DOCX, PDF) | DONE (see M-2) |
 | Engine restart mid-run | Process killed | Stuck runs closed as failed at startup | DONE |
 
@@ -459,8 +459,8 @@ Status: **NOT STARTED.**
 |---|---|---|---|
 | **M-1** | Four-state gate (Passed / Flagged / Failed-Not run / Stale) applied to every checklist item; a failed or skipped stage can never read as zero findings; "Mark as Delivered" blocked on red and amber | The golden rule; the one that could let a bad transcript through | DONE (verified 2026-11-17) |
 | **M-2** | "DRAFT: NOT CERTIFIED" marker on every export until the gate is green | Exports from uncleared jobs currently look final | DONE (verified 2026-11-17) |
-| **M-3** | Retry-then-degrade: transcribe (smaller model, shorter windows), build (temp-copy retry, DOCX-only fallback) | Out-of-memory and LibreOffice hangs are the likeliest real failures | NOT STARTED |
-| **M-4** | Autosave of manual edits and speaker assignments every few seconds; crash recovery | A hard crash must not lose a reviewer's work | NOT STARTED |
+| **M-3** | Retry-then-degrade: transcribe (smaller model, shorter windows), build (temp-copy retry, DOCX-only fallback) | Out-of-memory and LibreOffice hangs are the likeliest real failures | PARTIAL (2026-11-17): build side DONE; transcribe retries with a smaller model but not shorter windows (needs a pipeline change; see section 9) |
+| **M-4** | Keep unsaved typing safe every few seconds; crash recovery | A hard crash must not lose a reviewer's work | DONE (2026-11-17), as designed below: saved edits were already crash-safe; typed-but-unsaved text is now kept on this PC and offered back |
 | **M-5** | Fault-injection test mode plus the first dozen edge-case fixtures (section 9) | Makes "battle tested" repeatable | NOT STARTED |
 | **M-6** | Prevent sleep during a run; preflight disk/RAM/time; auto-select model by RAM; delete temp files after delivery | Long runs and low-memory machines | NOT STARTED |
 | **M-7** | Structural edge cases: multiple case calls, multiple files per hearing, multi-defendant dockets | Real dockets have them | NOT STARTED |

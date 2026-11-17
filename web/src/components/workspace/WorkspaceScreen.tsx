@@ -52,6 +52,7 @@ import { ChecksGateTab } from './ChecksGateTab';
 import { FrontMatterTab } from './FrontMatterTab';
 import { IndexBuilderTab } from './IndexBuilderTab';
 import { SpeakerPicker, useRoster } from './SpeakerPicker';
+import { DraftIndicator, useEditDraft } from '../../lib/useEditDraft';
 
 type WsSubTab = 'transcript' | 'front' | 'index' | 'checks' | 'audit';
 type QueueFilter = 'open' | 'inaudible' | 'gap' | 'speaker' | 'name' | 'record' | 'decided';
@@ -424,6 +425,31 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     }
   }, [activeSourceLine?.id, activeSourceLine?.raw]);
 
+  // M-4: what is typed in an editor box and not saved yet is kept on this PC and offered back (never auto-saved).
+  const itemEditBase = selectedItem
+    ? typeof selectedItem.proposal?.fill === 'string'
+      ? selectedItem.proposal.fill
+      : typeof selectedItem.proposal?.text === 'string'
+        ? selectedItem.proposal.text
+        : typeof selectedItem.found === 'string' && selectedItem.found
+          ? selectedItem.found
+          : activeSourceLine?.text ?? ''
+    : '';
+  const lineDraft = useEditDraft(
+    jobId,
+    sourceEditOpen && activeSourceLine ? `line:${activeSourceLine.id}` : null,
+    activeSourceLine?.text ?? '',
+    sourceText,
+    setSourceText
+  );
+  const itemDraft = useEditDraft(
+    jobId,
+    editingItem && selectedItem ? `item:${selectedItem.id}` : null,
+    itemEditBase,
+    editText,
+    setEditText
+  );
+
   useEffect(() => {
     if (!job || !selectedItem || selectedItem.kind !== 'record') {
       setRecBoundsErr(null);
@@ -564,6 +590,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
         ...(confirmProtected ? { confirm_protected: true } : {}),
       });
       onToast(`Saved ${action} on ${item.id}.`);
+      itemDraft.clear();
       setEditingItem(false);
       await loadAll();
       selectNextPending(item.id);
@@ -613,6 +640,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
           ? `Speaker updated on ${humanTurnLabel(activeSourceLine.id)}.`
           : `Saved ${op} on ${humanTurnLabel(activeSourceLine.id)}.`
       );
+      lineDraft.clear();
       setSourceEditOpen(false);
       await loadAll();
     } catch (e) {
@@ -1012,6 +1040,11 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                     </button>
                                   </div>
                                 </div>
+                                {st.attention && (
+                                  <div data-testid="stage-attention" style={{ fontSize: 11, color: 'var(--status-amber-fg, #92400E)', padding: '0 0 3px 14px' }}>
+                                    {st.attention}
+                                  </div>
+                                )}
                                 {(st.status === 'failed' || st.status === 'interrupted') && st.error_summary && (
                                   <div role="alert" style={{ fontSize: 11, color: 'var(--color-accent-700)', padding: '0 0 3px 14px' }}>
                                     {st.error_summary}
@@ -1849,6 +1882,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                                 onChange={(e) => setEditText(e.target.value)}
                                 rows={3}
                               />
+                              <DraftIndicator draft={itemDraft} />
                               <div style={{ fontSize: 11, color: 'var(--color-muted)' }}>
                                 Live wrapped line preview:
                               </div>
@@ -2300,6 +2334,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                             onChange={(e) => setSourceText(e.target.value)}
                             rows={3}
                           />
+                          <DraftIndicator draft={lineDraft} />
                           <div
                             className="ufm-snippet"
                             style={{

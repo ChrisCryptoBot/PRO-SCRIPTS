@@ -523,7 +523,7 @@ def gate(job_path, settings, files=None, data=None, st=None, vs=None):
         elif latest.get("pdf_pages_ok") is False:
             chk_res = ("flagged", "PDF page count mismatch", 1)
         else:
-            chk_res = ("passed", "0 blocking", 0)
+            chk_res = ("passed", "0 blocking" + (" - Word file only, no PDF was made" if latest.get("degraded") else ""), 0)
         cur_res = ("passed", "v%d" % latest["version"], 0)
 
     rows = [
@@ -751,6 +751,11 @@ def finalize_build(job_path, version, vdir, who):
          "blocking": checks.get("blocking"), "advisory": sum(1 for x in checks.get("items", []) if not x["blocking"]),
          "parts_sha256": parts_hash(files.parts_dir()), "inputs_sha256": _inputs_hash(files),
          "delivered": []}
+    build_runs = [r for r in runs(files) if r.get("stage") == "build" and r.get("status") == "done"]
+    deg = build_runs[-1].get("degraded") if build_runs else None
+    if deg:                                  # the PDF could not be made: say so, and never list one for this version
+        m["degraded"] = deg
+        m["pdf"], m["pdf_pages_ok"] = None, None
     write_json(os.path.join(vdir, "manifest.json"), m)
     audit.log(files, pj["job_id"], "built", reviewer=who, after={"version": version, "pages": m["pages"],
                                                                   "blocking": m["blocking"]}, output_sha256=sha)
@@ -789,13 +794,16 @@ def deliver(settings, job_path, version, who, to=None):
              "by": r["overridden"]["by"], "reason": r["overridden"]["reason"], "at": r["overridden"]["at"]}
             for r in g["rows"] if r["overridden"]]
     entry = {"at": now_iso(), "by": who, "to": to or dest, "files": sent}
+    if m.get("degraded"):                    # the delivery record carries the warning too
+        entry["warnings"] = [m["degraded"]["note"]]
     if used:
         entry["overrides"] = used          # the delivery record shows every checklist item that was delivered past
     m["delivered"].append(entry)
     write_json(os.path.join(files.deliverables, "v%d" % version, "manifest.json"), m)
     audit.log(files, files.pipeline_job()["job_id"], "delivered", reviewer=who,
-              after={"version": version, "to": to or dest, "files": sent, "overrides": used or None})
-    return {"to": dest, "files": sent, "overrides": used}
+              after={"version": version, "to": to or dest, "files": sent, "overrides": used or None,
+                     "warnings": entry.get("warnings")})
+    return {"to": dest, "files": sent, "overrides": used, "warnings": entry.get("warnings") or []}
 
 
 def update_record_meta(job_path, patch, who):
