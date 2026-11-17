@@ -1,0 +1,535 @@
+# Verikat Pro: Production Readiness
+
+| | |
+|---|---|
+| Document version | 1.1 (2026-11-17): adds the efficiency standard (7A) and E-items |
+| Applies to | Verikat Pro engine, web UI, cloud wallet service, and the audio pipeline behind them |
+| Owner | _(name the person accountable for release decisions)_ |
+| Status | **NOT RELEASED.** Release gate (section 16) is not yet met. |
+| Public repo rule | This file lives in a public repo. No real names, cause numbers, client text or paths containing them. |
+
+How to read it: every item has a status.
+
+- **DONE**: built and checked (the check is named).
+- **PARTIAL**: some of it exists; the gap is stated.
+- **PLANNED**: designed, not built.
+- **NOT STARTED**: nothing yet.
+- **OPEN**: a decision someone has to make.
+
+Thresholds marked _(proposed)_ are starting points for the owner to confirm or change before the first release. They are not yet agreed.
+
+---
+
+## 1. What "production ready" means here
+
+Speech recognition is probabilistic, so ready cannot mean "never wrong". It means three things, all true at once:
+
+1. **The machine's misses are measured** against known answers (the gold set, section 6), not assumed.
+2. **Every miss is flagged for a person** instead of passing silently.
+3. **Nothing reaches a client** until a person has decided every flag and the delivery gate is green.
+
+### Governing principle: fail closed and loud
+
+When something goes wrong the app stops, says so in plain words, and hands the spot to a human. It never delivers a transcript that quietly lacks something. For a court record a visible failure is acceptable; a silent one is not.
+
+### Golden rule
+
+**A stage that did not run, failed, or went out of date must never look like a stage that found nothing.**
+
+### What the system is allowed to do
+
+| Allowed | Not allowed |
+|---|---|
+| Hear speech, timestamp it, find silences and gaps | Write a word into the transcript that no person accepted |
+| Propose a fill, a name, a speaker label, an insert | Guess an inaudible word, or "clean up" wording |
+| Block delivery | Deliver on its own |
+| Explain a failure in a plain sentence | Show a raw stack trace as the message |
+
+---
+
+## 2. Current state (2026-11-17)
+
+### Verified
+
+| Area | Evidence |
+|---|---|
+| Texas UFM court hearings, end to end | A synthetic hearing builds, passes every format check and exports. The real reference hearing builds to 63 pages, 0 problems, text identical to the delivered copy (`tools/verify_reference.py`, `PASS: true`). |
+| Export matches build | DOCX, PDF, TXT and RTF exports serve the current built transcript for a Texas UFM court hearing (`test_export_matches_build.py`). |
+| Record start | Confirmed only by a person's decision (`record_marked` audit entry). The Transcribe shortcut proposes, never confirms. |
+| Rough-draft ingest | `.docx`, `.txt`, `.rtf`, `.srt` parse; speakers and the handbook rules (numbers, times, spelled names, merged turns) apply. |
+| Heard-but-not-drafted check | `undrafted.py` raises a review item for speech the first pass heard that the draft lacks. Tuned on the reference hearing (36 items down to 13). |
+| Plain failure messages | A failed step stores one plain sentence; the full traceback is kept in the step log. Shown in the Workspace stage list. |
+| Cloud wallet | Scripted lifecycle (sign-up, top-up, reserve, settle, replay, abuse cases): no double charge. Simulated providers only. |
+| Local hardening | Only local host names served; audio uploads limited to audio types; bad uploads return a clear 400. |
+| Windows long paths | Run log names capped; a run that cannot start is closed as failed, never left "queued". Interrupted runs are closed at startup. |
+| Tests | Engine 112, cloud 5, web 30, plus `tsc -b` and `vite build`: all pass. (Updated Phase 1.5c.) |
+
+### Known caveats
+
+| Caveat | Detail |
+|---|---|
+| Voice identification is not zero-hint | It needs spoken cues, glossary names, or seed lines for voice prints. Unintroduced crosstalk needs a human. |
+| Other jurisdictions | Federal, California, deposition, EUO and recorded-media output are produced by the quick-draft renderer. Rules are implemented in `rules_engine.py` but **not regression-verified** against real reference deliveries. Only Texas UFM court hearings are verified. |
+| Unsupported inputs | Scanned image PDFs and proprietary CAT binaries (`.ecl`, `.sgtrn`) are not ingested. |
+| Cloud Fast-Lane | Simulated or off. Audio upload and hosted transcription do not exist. |
+| Real-room audio | The synthetic hearing uses computer-generated voices. It proves the plumbing, not real courtroom performance. |
+| Processing screen | `ProcessingScreen.tsx` exists but is not mounted in `App.tsx`. |
+
+---
+
+## 3. Supported scope
+
+State this table in the app and to clients. Anything not "Verified" is a preview.
+
+| Hearing type | Jurisdiction | Status |
+|---|---|---|
+| Court hearing (audio) | Texas UFM | **Verified** (reference hearing + synthetic) |
+| Court hearing (rough draft ingest) | Texas UFM | **Verified** |
+| Court hearing | Federal | Preview only: not verified against a real delivery |
+| Court hearing | California | Preview only |
+| Deposition | Any | Preview only |
+| EUO | Any | Preview only |
+| Recorded media | Any | Preview only |
+| Scanned PDF, CAT binary files | Any | Unsupported |
+| Multi-defendant docket (several cases in one file) | Texas UFM | **NOT STARTED**: verify before claiming support |
+| Live / real-time | Any | Out of scope |
+
+Rule: a row moves to Verified only after (a) a real reference delivery for that type is rebuilt and matches, and (b) its gold-set run (section 6) passes.
+
+---
+
+## 4. Resilience architecture
+
+### 4.1 The gate has four states, not two
+
+Every checklist item (and every stage behind it) shows exactly one of:
+
+| State | Meaning | Blocks delivery? |
+|---|---|---|
+| **PASSED** (green) | Ran, and found nothing | No |
+| **FLAGGED** (yellow) | Ran, found items; shows how many are undecided | Yes, until each is decided |
+| **FAILED / NOT RUN** (red) | Crashed, timed out, was skipped, or never started | **Yes** |
+| **STALE** (amber) | Ran once, but the draft changed afterwards | **Yes**, until re-run |
+
+Status: **DONE (verified 2026-11-17).** The delivery gate strictly enforces eight standards (record start, inaudibles, skipped speech, heard-but-not-drafted, speaker labels, names, format problems, built from current version). Every standard resolves strictly to one of the 4 states (PASSED, FLAGGED, FAILED/NOT RUN, STALE). A failed, interrupted, or missing stage output never reads as zero findings. Server-side delivery refusal (`jobs.deliver`) blocks on any uncleared item. Override policy implemented behind `Settings.allow_gate_overrides` with typed reasons (min 10 chars), audit logging, manifest records, voiding on draft change (`parts_sha256`), and strict prohibition on record start / build checks. See M-1.
+
+**Override policy (DONE):** implemented behind `Settings.allow_gate_overrides` (default `false`). FLAGGED and STALE review rows may be overridden with a typed reason (>= 10 chars); record start and build rows can never be overridden. Overrides void immediately when the draft changes.
+
+### 4.2 Fallback per stage
+
+| Stage | Failure mode | Required fallback | Status |
+|---|---|---|---|
+| Transcribe | Out of memory, corrupt file, model missing | Retry once with a smaller model and shorter windows; if it still fails, stop with a plain sentence. Never produce a partial transcript marked complete. | PARTIAL: plain sentence done; retry-smaller not built |
+| Find case call | No confident match | Ask a person to set the start; keep the record unconfirmed; gate stays blocked | DONE |
+| Skipped-speech sweep | Sweep fails or is skipped | Item shows FAILED / NOT RUN, never "0 pending"; delivery blocked | DONE (see M-1) |
+| Heard-but-not-drafted | Check cannot run (no first-pass cache) | Shows NOT RUN, not "nothing found"; runs via `items.refresh()`, explicit state tracking | DONE (see M-1) |
+| Inaudible recovery | Decodes disagree | Keep `(inaudible)`, surface the clip | DONE |
+| Speaker check | Too little speech to enroll a voice | Mark "not voice-checked" (fails gate if prints missing or self-test <= 90%) | DONE (see M-1) |
+| Optional LLM / hosted ASR | Timeout, rate limit, bad JSON | Skip and continue (off the critical path); retry with backoff; validate and discard malformed output | N/A (neither is in the app) |
+| Build and PDF | LibreOffice hangs, page count off | Retry on a temp copy; if still failing, deliver DOCX only with a loud warning | PARTIAL: page count verified; DOCX-only fallback not built |
+| Export | Draft not cleared by the gate | Output carries a visible "DRAFT: NOT CERTIFIED" marker (TXT, RTF, DOCX, PDF) | DONE (see M-2) |
+| Engine restart mid-run | Process killed | Stuck runs closed as failed at startup | DONE |
+
+---
+
+## 5. Standard operating procedure (human-in-the-loop)
+
+The procedure the app supports and a reporter follows.
+
+1. **Intake.** Identify the case; set up the job; load every expected name into the recognizer prompt.
+2. **First pass.** Transcribe with word timestamps.
+3. **Find the record.** The transcript starts at the Court's case call. A person confirms it at the audio.
+4. **Skipped-speech sweep.** Re-listen to every silence of 5 seconds or more with no voice filter.
+5. **Heard-but-not-drafted check.** Review every item it raises.
+6. **Draft word for word.** One turn per line; crosstalk included; `(inaudible)` only where nothing is recoverable.
+7. **Inaudible recovery.** Re-listen to a short clip with two models at two volumes. A word goes in only if two decodes agree and it fits the context, and a person accepts it.
+8. **Name verification.** Decode each new or confusable name three or four times at the exact spot; change only when they agree. Never carry a name from a template or another case.
+9. **Speaker check.** Enroll voice prints from long lines; the self-test must exceed 90% before labels are trusted; a person checks Q/A swaps and short turns.
+10. **Build and format checks.** Texas UFM (Courier 12, 25 lines per page, 55 characters), index, certificate pages, PDF page count.
+11. **Human proofread.** Cover, appearances and certificate included.
+12. **Delivery and review notes.** What was left out, names to confirm, judgment calls, remaining inaudible count.
+
+---
+
+## 6. Accuracy measurement: the gold set
+
+This is the largest gap. Nothing in the release gate (section 16) can pass without it.
+
+### 6.1 Build the set
+
+| Item | Requirement | Status |
+|---|---|---|
+| Size | 10 to 20 hearings, each with a person-verified transcript | NOT STARTED |
+| Coverage | Real-room audio; heavy crosstalk; soft-spoken judge; accents; phone-in speaker; 3+ hour file; multi-defendant docket; a hearing with a mid-hearing recess | NOT STARTED |
+| Storage | **Local only, never in the public repo.** Real audio and verified transcripts stay on the owner's machine under a path outside the repo. Synthetic hearings (fictional) may live in the repo. | OPEN |
+| Ground truth | Produced and signed off by a licensed reporter; recorded with the date and the person | OPEN |
+| Starting corpus | The reference hearings already delivered, plus synthetic fictional ones | PARTIAL: one reference hearing wired into `verify_reference.py` |
+
+### 6.2 What is measured, per hearing
+
+| Metric | Definition |
+|---|---|
+| Word error rate | Substitutions + deletions + insertions over reference words, on the machine draft before human edits |
+| Missed speech | Share of reference words with no counterpart in the draft |
+| Inaudible false positive | `(inaudible)` where the reference has a clear word |
+| Inaudible false negative | A word written where the reference is truly inaudible |
+| Inaudible recovery rate | Share of inaudibles filled correctly after recovery |
+| Name accuracy | Share of proper-name occurrences spelled correctly |
+| Speaker-label accuracy | Share of turns with the correct speaker |
+| Flag precision | Share of raised review items that were real problems (guards against alert fatigue) |
+| Flag recall | Share of real problems that were raised |
+| Review time | Minutes of human time per audio hour |
+
+### 6.3 Thresholds _(proposed; the owner sets the final numbers before release)_
+
+| Metric | Release target |
+|---|---|
+| Missed speech, after the sweep and heard-but-not-drafted check, **after flagged items are decided** | 0 undetected omissions in the verified hearings |
+| Flag recall for omitted speech | 95% or better |
+| Flag precision | 50% or better (below that, reviewers will stop reading the flags) |
+| Inaudible false negatives (a wrong word written) | 0 accepted without a person |
+| Speaker-label accuracy after check | 98% or better on identified speakers |
+| Name accuracy after verification | 100% (a person confirms every name) |
+| Review time per audio hour | Below the owner's manual baseline (measure it in the pilot) |
+
+### 6.4 Regression rule
+
+Run the gold set after every change to the pipeline, a model, a threshold, or a filter. A run that makes any release-target metric worse fails the change. Record each run (date, commit, model versions, scores) in a results log.
+
+---
+
+## 7. Hearing the audio
+
+| Check | Status |
+|---|---|
+| Skipped-speech sweep runs on every job | DONE (stage exists); gate treatment: see M-1 |
+| Heard-but-not-drafted check runs once the record window is confirmed | DONE |
+| Recognizer failure modes handled: repetition loops, invented text over silence, spoken numbers and times | PARTIAL: loop and number cases covered in the new check; invented-over-silence needs a fixture |
+| Enhancement or a larger model tested before adoption | NOT STARTED: evaluate (a) a large model re-decode on inaudible clips and (b) denoising, each against the gold set; adopt only on measured gain |
+| Overlapping-speech handling | NOT STARTED: separation or dual-decode evaluated against the gold set |
+| Audio input variants | NOT STARTED: silent start, truncated recording, mono/stereo, sample-rate mismatch, clipping, hum, very long files |
+
+---
+
+## 7A. Efficiency standard: speed and accuracy together
+
+### Definition
+
+**Efficiency is speed and accuracy together.** A transcript that arrives fast but needs heavy correction is not efficient. A transcript that is accurate but takes too long to produce is not efficient either. Neither is bought at the other's expense: **a speed gain is accepted only if the gold-set accuracy does not drop, and an accuracy gain is accepted only if its time cost is measured and justified.** Both are recorded in the gold-set results log (6.4).
+
+The headline measure is **time to a verified-correct transcript, per audio hour** (machine time plus human time), at the accuracy targets in 6.3.
+
+### What "100% efficiency" means here
+
+It is a standard for the **process**. The machine will not be 100% accurate on every word, and the system never claims that. A person always makes the final word-level decision. The bar is:
+
+1. **100% of work a machine can do reliably is automated**, with no step left for a person to remember to start.
+2. **100% of flags reach a person**, and none is lost, skipped or buried.
+3. **0 human minutes spent on work the machine could have done**, or on false flags.
+4. **The accuracy targets (6.3) are met at the same time**, not traded away for speed.
+5. **Every automated input stays editable.** Automation proposes; the reporter can always see it, change it and override it.
+
+### Efficiency measures
+
+These must be recorded per job before anything is optimized (E-12). Baselines are to be measured on the reference hearing first.
+
+| Measure | Definition | Target |
+|---|---|---|
+| Real-time factor | Machine minutes to review-ready, per audio minute | Baseline today: about 0.5 on the reference PC (CPU). _(proposed)_ goal with a GPU option: 0.2 or better |
+| Human minutes per audio hour | Reviewer time, from first open to delivery | _(proposed)_ below the owner's manual baseline, measured in the pilot |
+| Flag precision | Share of raised items that were real problems | 50% or better _(6.3)_ |
+| Seconds per review item | Time from item shown to decision | _(proposed)_ under 15 for high-agreement items |
+| Rework rate | Edits made after delivery, per page | Falls over time |
+| First-pass delivery rate | Share of jobs delivered without a re-run | Rises over time |
+| Idle time | Minutes a job waits for a person to start the next step | Near 0 for automatic stages |
+| Cost of doubt | Extra machine time spent re-decoding uncertain spots | Reported, not hidden |
+
+### Where the current system is below this standard
+
+Each gap becomes an E-item in section 15.
+
+| Area | Today | Gold standard |
+|---|---|---|
+| **Intake** | A person creates a job and uploads audio in the UI. There is no watch folder. | Drop a file in an inbox folder; a job is created and the chain starts, with the case details read from the file name and folder where possible. |
+| **Recognizer prompt (expected names)** | Built in several places from the names entered for the case, using a fixed "Court hearing. ..." template. Editing it in the UI is unconfirmed. Nothing reads names from case documents. | Automated **and editable** (see below). This is a selling point: a reporter can see why each name is there and correct it. |
+| **Chain** | Runs transcribe, find call, draft, align, speakers. The skipped-speech sweep and inaudible recovery are separate stages a person must start. | The whole chain runs unattended, stopping only where a person must decide. |
+| **Speed** | CPU only, `int8`, 4 threads. About 0.5x real time. A 4-hour file takes about 8 hours. | GPU auto-detected and used when present; parallel windows; compute spent only where doubt is (cascade); review can start before processing ends. |
+| **Names** | Flagged for a person. | Multi-decode agreement runs automatically at every occurrence of a known name; the person accepts or rejects with the clips beside it. |
+| **Draft quality** | Rules-based first draft. | Measured against hand-built transcripts on the gold set; the gap closed with data. |
+| **Review work** | Items are listed; bulk-accept exists. | Queue sorted by impact; one-key decisions; clip auto-plays; seconds per item measured. |
+| **Waiting** | A job can wait for someone to start a step; a long run can be interrupted by sleep. | No idle waiting on automatic stages; the person is notified only when a decision is needed. |
+| **Measurement** | Stage durations are stored; human time and per-step cost are not. | Every stage and every human action is timed in the audit log. |
+
+### The automated, editable recognizer prompt (design)
+
+Whisper accepts only a short prompt (roughly the last 200 tokens count), so the list must be **ranked**, not just collected.
+
+1. **Sources, each shown with its origin:**
+   - the case and party names entered on the job;
+   - uploaded case papers (notice of hearing, docket sheet, charging document, motion, prior transcripts of the same case), read for names, cause number and court;
+   - the per-case glossary (carried across later hearings of the same case);
+   - a reusable directory of judges, court staff, reporters and regular attorneys for the court;
+   - names the recognizer wrote two different ways in the first pass (offered as suggestions to add).
+2. **Ranking:** most likely and most confusable names first, so truncation never drops the important ones. Show the cut line.
+3. **Editable:** an "Expected names" panel where the reporter can add, remove, reorder, pin, and give a preferred spelling and spoken variants. Pinned entries are never dropped. The reporter's edits always win.
+4. **Auto-built, never hidden:** the panel is filled automatically at intake; nothing is final until the reporter has had a chance to edit it.
+5. **Recorded:** the exact prompt used is stored with the job and in the review notes, so a result can be reproduced.
+6. **Measured:** the gold set compares prompt-on against prompt-off and reports name accuracy for each, so the feature is shown to help.
+
+### Speed levers (each measured against the gold set before adoption)
+
+- Auto-detect a GPU and use it (largest single gain); fall back to CPU with a plain message.
+- Decode windows in parallel across cores or devices.
+- Cascade: a fast model first; a larger model only on the stretches the fast one was unsure about. Compute goes where doubt is.
+- Batch the inaudible re-decodes.
+- Progressive availability: early pages open for review while later stages run.
+- Preflight and auto-configure by hardware (also M-6).
+- Cache what is reusable (audio decode, first-pass results) so a re-run never repeats work.
+
+---
+
+## 8. Inaudibles, names and speakers
+
+### Inaudibles
+- [ ] Every `(inaudible)` is re-listened before delivery; the gate stays blocked until each is decided. (DONE in the gate)
+- [ ] A filled word needs agreement between two decodes **and** a person's accept. (DONE)
+- [ ] Spot-check: at least 20% of filled words per hearing by hand; 100% of any that change meaning (numbers, negations, names, dates).
+
+### Names
+- [ ] Verify every proper name at the audio; never from a template. (SOP step 8)
+- [ ] Keep a per-case glossary; flag a name that appears two ways in one draft.
+- [ ] Keep a confusable-names list per case.
+- [ ] Verify spellings against the cause number, charging documents and exhibits.
+
+### Speakers
+- [ ] Voice-print self-test above 90% before labels are trusted.
+- [ ] A person reviews Q/A swaps, turns under half a second, and judge and attorney labels on every examination.
+- [ ] A speaker with too little speech is marked "not voice-checked", never silently passed. (PARTIAL)
+
+---
+
+## 9. Edge-case and fault-injection matrix
+
+Goal: each row has a fixture (a fictional input that triggers it) and an automated test that checks three things: the message is plain, the gate stays blocked, and nothing downstream ran on bad data. A fault-injection test mode makes the failure on demand.
+
+Status of the whole matrix: **NOT STARTED** unless noted.
+
+### A. Audio
+| Case | Expected behavior |
+|---|---|
+| Silent start | Case call still found; record unconfirmed until a person confirms |
+| Recording stops mid-hearing | Flag a truncated recording; no certificate language implying completeness |
+| Multiple files for one hearing | Joined in order with seams recorded, or refused with a clear message |
+| Very long file (4h+) | Memory-safe; progress shown; estimated time shown up front |
+| Mono / stereo / sample-rate mismatch | Normalized; no crash |
+| Clipping, heavy hum | Decoded or flagged, never silently dropped |
+| Phone-in speaker | Low-quality voice flagged; speaker check marked weak |
+| Corrupt file | Plain sentence; log holds the traceback (DONE) |
+
+### B. Speech
+| Case | Expected behavior |
+|---|---|
+| Two people at once | Kept word for word where decodable; otherwise an inaudible item |
+| Whisper or aside | Raised by the sweep or the heard-but-not-drafted check |
+| Foreign-language phrase | Flagged for a person; never translated silently |
+| Spelled-out name | Joined into the hyphenated form (DONE) |
+| Numbers, dates, times read aloud | Written per handbook (DONE) |
+| Recess mid-hearing | Handled per format rules |
+| Repetition loop, invented text over silence | Not written into the draft; raised for review |
+
+### C. Structure
+| Case | Expected behavior |
+|---|---|
+| Same case called twice | Both calls found; person chooses |
+| Second case in the same file | Record window limited to the confirmed case |
+| Never reaches a case call | Record stays unconfirmed; delivery blocked |
+| Very short clip | Handled or refused with a plain message |
+
+### D. Names
+| Case | Expected behavior |
+|---|---|
+| Name said two ways; nickname vs. legal name | Flagged for a person |
+| Similar surnames | Confusable-names list; verified at the audio |
+
+### E. System and operations
+| Case | Expected behavior |
+|---|---|
+| Engine restart mid-run | Stuck runs closed as failed (DONE) |
+| Full disk | Run fails with a plain sentence; no partial files left looking complete |
+| Windows long path | DONE (capped names; run fails closed) |
+| OneDrive file lock | Retry, then a plain error |
+| Two runs on the same job | Second refused or queued |
+| Browser closed mid-build | Build continues; result visible on return |
+| Hard crash during review | Edits and decisions not lost (see M-4) |
+| Machine sleeps during a long run | Prevented while a run is active (see M-6) |
+
+---
+
+## 10. Format, build and delivery
+
+- [ ] `tools/verify_reference.py` run after every change; must print `PASS: true` (63 pages, 0 problems, text identical). **DONE** as a tool; run it every time.
+- [ ] Delivered file passes every format check: 25 lines per page, 55 characters, index, certificate pages, no leftover placeholders. (DONE in build checks)
+- [ ] Rebuild after any edit; exports match the current build. (DONE)
+- [ ] A person proofreads the cover, appearances and certificate. The real reporter name and CSR number belong in the reporter profile and the deliverable only, never in the repo.
+- [x] Every export from a job that has not cleared the gate carries a visible "DRAFT: NOT CERTIFIED" marker. **DONE** (M-2).
+- [x] The "Mark as Delivered" action stays disabled while any item is red, amber or yellow-undecided. **DONE** (M-1).
+- [ ] Temp files are removed after delivery. (NOT STARTED)
+
+---
+
+## 11. Safety, privacy, operations
+
+### 11.1 Confidentiality and data handling
+- [ ] No real client data in the app, tests, fixtures, screenshots or commit history of the public repo. (Policy; scan before every push: **NOT STARTED** as automation.)
+- [ ] Written retention rule: how long audio, drafts and deliverables are kept, and how they are deleted. **OPEN**
+- [ ] Logs and audit entries: confirm what client text they contain; keep client text out of error reports. **NOT STARTED**
+- [ ] Access: the engine serves local hosts only (DONE). If it is ever exposed beyond one PC, add authentication first. **OPEN**
+- [ ] Secrets: keys in environment variables only; the cloud service refuses to start outside development with default signing secrets. (DONE)
+- [ ] If any audio or text leaves the machine (hosted ASR, an LLM API): the client and the court have agreed; only the minimum is sent (snippets, not whole hearings); the provider's retention terms are checked; every call is logged. **OPEN until adopted**
+
+### 11.2 Backup and recovery
+- [ ] Job folders are backed up outside OneDrive sync (OneDrive is not a backup). **NOT STARTED**
+- [ ] A restore is **tested**: delete a copy, restore it, rebuild, run `verify_reference.py`. **NOT STARTED**
+- [ ] Audit log integrity: entries are append-only; deliveries record the transcript hash and the audio hash they were built from. **PARTIAL** (audit log exists; hash binding not confirmed)
+
+### 11.3 Reproducibility
+- [ ] Model names and versions, pipeline version and commit are stamped on every deliverable's review notes and the audit log. **NOT STARTED**
+- [ ] Dependencies pinned; a model upgrade is a change that re-runs the gold set. **NOT STARTED**
+- [ ] Every pipeline or builder change is logged in `pipeline/CHANGELOG.md` and is backward compatible. **Policy**
+
+### 11.4 Performance and capacity
+- [ ] Documented speed: about 0.5x real time on the reference PC, so a 4-hour file takes about 8 hours.
+- [ ] Preflight before a run: free disk, free RAM, audio length, estimated time shown to the person; refuse to start if they cannot be met. **NOT STARTED**
+- [ ] Auto-select a smaller model when RAM is short, and say so. **NOT STARTED**
+- [ ] One heavy run at a time; a clear queue. (DONE: runner queue)
+- [ ] Turnaround expectations stated to clients per audio hour. **OPEN**
+
+### 11.5 Observability and support
+- [ ] Per-job run metrics (stage durations, retries, failures). **PARTIAL**: durations and statuses are stored.
+- [ ] A one-click diagnostics bundle (versions, logs, stage table) with client text removed. **NOT STARTED**
+- [ ] Plain-language messages for every known failure. **PARTIAL** (table in `stages.py` covers the common ones; extend as new ones are found)
+
+### 11.6 Install and upgrade
+- [ ] Setup run on a clean Windows PC, including a deep folder path and a OneDrive-synced folder. **NOT STARTED**
+- [ ] Documented upgrade steps and a rollback. The engine and cloud service do not reload on code changes; restart after upgrading. **PARTIAL** (README notes the restart)
+- [ ] Do not install into the pipeline venv; the app venv is separate. **Policy**
+
+---
+
+## 12. Legal, professional and commercial
+
+| Item | Status |
+|---|---|
+| Who certifies. A licensed reporter reviews and signs; the software never certifies on its own | **OPEN**: confirm with the reporter and the jurisdiction's rules |
+| Disclosure of AI assistance to clients and, where required, to the court | **OPEN** |
+| Client terms: scope, turnaround, accuracy language, liability, data handling | **OPEN** |
+| Insurance or professional-liability implications of AI-assisted transcripts | **OPEN** |
+| Real payment processing, refunds, sales tax (the wallet is simulated) | NOT STARTED |
+| Pricing basis: per page, metering all pages | Decided |
+
+---
+
+## 13. Human review quality
+
+- [ ] A second pair of eyes for deliveries: either a second reader or a recorded sampling check (for example, one hearing in five). **OPEN**
+- [ ] Sign-off record on every delivery: who proofread, who decided the flags, date. (Audit log records decisions; add an explicit sign-off.) **PARTIAL**
+- [ ] Alert-fatigue watch: if flag precision falls below the target, tune the check before shipping; too many false flags teach reviewers to click Accept.
+- [ ] Reviewer training note: what each item type means and what a good decision looks like. **NOT STARTED**
+
+---
+
+## 14. Pilot (shadow mode)
+
+Before relying on the system, run it beside the normal manual process.
+
+| Step | Requirement |
+|---|---|
+| Scope | 3 to 5 live jobs, Texas UFM court hearings only |
+| Method | Produce each transcript both ways; compare time and errors against the manual version |
+| Record | Minutes per audio hour, flags raised, flags that mattered, errors found after delivery, anything the app missed |
+| Exit | Meets the section 6.3 targets, and no error reached a client that the gate should have caught |
+
+Status: **NOT STARTED.**
+
+---
+
+## 15. Gaps to build, in order (M = must fix before release)
+
+| ID | Item | Why it matters | Status |
+|---|---|---|---|
+| **M-1** | Four-state gate (Passed / Flagged / Failed-Not run / Stale) applied to every checklist item; a failed or skipped stage can never read as zero findings; "Mark as Delivered" blocked on red and amber | The golden rule; the one that could let a bad transcript through | DONE (verified 2026-11-17) |
+| **M-2** | "DRAFT: NOT CERTIFIED" marker on every export until the gate is green | Exports from uncleared jobs currently look final | DONE (verified 2026-11-17) |
+| **M-3** | Retry-then-degrade: transcribe (smaller model, shorter windows), build (temp-copy retry, DOCX-only fallback) | Out-of-memory and LibreOffice hangs are the likeliest real failures | NOT STARTED |
+| **M-4** | Autosave of manual edits and speaker assignments every few seconds; crash recovery | A hard crash must not lose a reviewer's work | NOT STARTED |
+| **M-5** | Fault-injection test mode plus the first dozen edge-case fixtures (section 9) | Makes "battle tested" repeatable | NOT STARTED |
+| **M-6** | Prevent sleep during a run; preflight disk/RAM/time; auto-select model by RAM; delete temp files after delivery | Long runs and low-memory machines | NOT STARTED |
+| **M-7** | Structural edge cases: multiple case calls, multiple files per hearing, multi-defendant dockets | Real dockets have them | NOT STARTED |
+| **M-8** | Gold-set harness with the metrics in 6.2 and the results log | Nothing else can be called measured without it | NOT STARTED |
+| **M-9** | Version stamping, dependency pinning, and the hash binding of audio, transcript and model versions to each delivery | Reproducibility and an evidence trail | NOT STARTED |
+| **M-10** | Backup outside OneDrive plus a tested restore | A single sync problem should not lose a job | NOT STARTED |
+| **M-11** | Supported-scope table shown in the app; non-verified types labeled "preview" | Honest claims | NOT STARTED |
+| **M-12** | Override policy decided and implemented | Needed before the gate can be trusted | **PARTIAL** — Implemented behind `allow_gate_overrides` flag (default `false`). Three design problems resolved in Phase 1.5b: (1) overrides now bind to a hash of pending item IDs so new findings void the override; (2) disabling the flag revokes all existing overrides immediately; (3) `who` now defaults to `getReviewer()` so the UI cannot omit it. **Owner decision required:** keep the override feature or remove it before release. |
+| **M-13** | Legal and certification decisions (section 12) | Required before client use | OPEN |
+| **S-1** | Evaluate larger-model re-decode and denoising against the gold set | Targets the real problem (inaudibles, missed speech) | NOT STARTED |
+| **S-2** | Evaluate overlapping-speech separation and a diarization model | Crosstalk, speaker accuracy | NOT STARTED |
+| **S-3** | Optional "suggest, never apply" assistant for names (small LLM), off by default | Convenience; only after the gold set | NOT STARTED |
+| **S-4** | Learn from corrections: log accepts and rejects, use them to tune thresholds and per-case vocabulary | Improves over time at no model cost | NOT STARTED |
+| **S-5** | Diagnostics bundle, mount or remove `ProcessingScreen.tsx`, reviewer training note | Support and clarity | NOT STARTED |
+
+### Efficiency items (section 7A)
+
+"Must" items are required before the product can claim to be efficient (speed and accuracy together); they also block release.
+
+| ID | Item | Priority | Status |
+|---|---|---|---|
+| **E-1** | Watch-folder inbox: drop a file, a job is created, the chain starts; case details read from file and folder names where possible; duplicates and half-copied files handled | Must | NOT STARTED |
+| **E-2** | Automated, **editable** recognizer prompt: built automatically from the job, case papers, per-case glossary and a court directory; ranked, with a visible cut line; editable "Expected names" panel with sources, pins, spellings and variants; exact prompt stored with the job; measured prompt-on vs prompt-off | Must | PARTIAL: names feed a fixed prompt template in several places; UI editing unconfirmed; no document reading, ranking or reuse across hearings |
+| **E-3** | Whole chain unattended: sweep, inaudible recovery, heard-but-not-drafted and name verification run automatically; the system stops only where a person must decide | Must | PARTIAL: transcribe, find call, draft, align, speakers are automatic |
+| **E-4** | Speed: GPU auto-detect and use, parallel windows, batched re-decodes, caching; plain message on CPU fallback | Must | NOT STARTED: CPU `int8`, 4 threads today |
+| **E-5** | Cascade: fast first pass; larger model re-decode only on low-confidence spots; extra compute reported as "cost of doubt" | Should | NOT STARTED |
+| **E-6** | Review speed: queue sorted by impact and confidence; one-key accept/reject; clip auto-plays; jump to next unresolved; seconds per item measured | Should | PARTIAL: queues and bulk-accept exist |
+| **E-7** | Automatic multi-decode name verification at every known-name occurrence, presented as accept/reject with clips | Must | NOT STARTED |
+| **E-8** | Draft quality measured against hand-built transcripts; the gap closed with data; rework (edit distance, draft to final) tracked per job | Should | NOT STARTED |
+| **E-9** | Progressive availability: review early pages while later stages run | Should | NOT STARTED |
+| **E-10** | No idle waiting: the person is notified only when a decision is needed; queue priorities for rush jobs; time estimates shown up front | Should | NOT STARTED |
+| **E-11** | Capacity: queue limits and per-job resource preflight tied to M-6 | Should | NOT STARTED |
+| **E-12** | Instrumentation: every stage and every human action timed in the audit log; baseline measured on the reference hearing **before** any optimization | Must (do first) | NOT STARTED: stage durations stored; human time is not |
+
+Order for E items: **E-12 first** (you cannot improve what you do not measure), then E-2 and E-1 (intake and the editable prompt), then E-3 and E-7 (the unattended chain and name checks), then E-4 (speed), then the rest. Every E item is accepted only under the speed-and-accuracy rule in 7A.
+
+M items block release. S items improve it.
+
+---
+
+## 16. Release gate
+
+Do not release (or accept paid client work) until **every** line below is true.
+
+- [ ] M-1 through M-13 are done, or each remaining one has a written, owner-signed reason it does not apply.
+- [ ] The gold set exists (section 6.1) and the latest run meets every 6.3 target.
+- [ ] The fault-injection suite passes (section 9), with a fixture for every row.
+- [ ] A pilot of 3 to 5 live jobs met its exit criteria (section 14).
+- [ ] A person has proofread a full real hearing built by the app, including the certificate pages.
+- [ ] `pytest` (engine and `cloud_api/tests`), `vitest`, `tsc -b`, `npm run build` and `tools/verify_reference.py` all pass on the release commit.
+- [ ] A clean-machine install and a restore from backup were both tested.
+- [ ] The "Must" efficiency items (E-1, E-2, E-3, E-4, E-7, E-12) are done, the efficiency measures in 7A are recorded, and the targets are met without any drop in the 6.3 accuracy targets.
+- [ ] The supported-scope table is current and shown in the app.
+- [ ] Open items in section 12 are answered.
+- [ ] No real client name, cause number, or client text exists in the repo or its history.
+
+### Sign-off
+
+| Role | Name | Date | Signature |
+|---|---|---|---|
+| Release owner | | | |
+| Reporter who proofread the pilot | | | |
+| Reviewer of the test results | | | |
+
+---
+
+## 17. Maintenance
+
+- Re-run the gold set after any change to a model, threshold, filter, or the pipeline, and record both the accuracy scores and the efficiency measures (7A). A change that improves one and worsens the other is not accepted until the trade is justified in writing.
+- Re-run the fault-injection suite after any change to stages, the runner or the gate.
+- Review this file at every release and after any incident. Update the statuses, the date and the version.
+- Any delivered transcript later found wrong triggers a short written review: what the gate should have caught, what check is added.

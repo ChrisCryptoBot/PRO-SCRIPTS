@@ -10,6 +10,11 @@
 _CASE_DATA_FROM_TOOL/
 ASSIGNMENTS/
 local.settings.json
+*.db
+*.sqlite
+*.sqlite3
+*.log
+.env
 *.local.json
 verify/
 
@@ -28,3 +33,6 @@ build/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local-only prompts and notes (never commit)
+_local/

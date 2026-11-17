@@ -32,6 +32,20 @@ Pipeline regression check (run before and after any change to the pipeline or bu
 ~/.court-pipeline/venv/Scripts/python.exe tools/verify_reference.py
 ```
 
+## Starting everything (Windows)
+
+| What | Command | Port |
+|---|---|---|
+| Engine (jobs, transcripts, builds) and, if `web\dist` exists, the built UI | `powershell -ExecutionPolicy Bypass -File .\start_pro_scripts.ps1` | 8770 |
+| Cloud wallet / sign-in service (simulated providers unless keys are set) | `powershell -ExecutionPolicy Bypass -File .\start_cloud.ps1` | 8780 |
+| UI with hot reload (development) | `cd web; npm run dev` | 5173 |
+
+Restart the engine and the cloud service after changing their code; they do not reload on their own, so a stale process keeps running the old behavior.
+
+Tests (all fictional data): `engine` -> `pytest`, `cloud_api/tests` -> `pytest`, `web` -> `npx vitest run` and `npx tsc -b`.
+
+**Cloud Fast-Lane is not real hosted transcription yet.** The app never uploads audio to the cloud, so in `development` the service runs in `CLOUD_TRANSCRIPTION=simulated` (test credits; the recording is still transcribed on this PC) and in any other environment it defaults to `off`, which refuses to reserve credits. `CLOUD_TRANSCRIPTION=live` is rejected until audio upload exists.
+
 ## Rules the code enforces
 
 - Nothing the machine proposes changes a transcript until a named person decides it (`apply.py`).
@@ -39,4 +53,5 @@ Pipeline regression check (run before and after any change to the pipeline or bu
 - A decision carries the line text the person saw; if the line changed since, nothing is written.
 - Protected disfluencies (uh-huh, uh-uh, mm-hmm, …) can't be changed by a machine proposal; a person must confirm.
 - Proposed words for an "(inaudible)" require at least two agreeing decodes.
+- The record start is confirmed only by a person's decision (an audit entry). The Transcribe shortcut proposes the Court's case call and drafts from it, but never confirms it.
 - Delivery is locked until all seven standards are met (record start confirmed, inaudibles re-listened, skipped speech reviewed, speakers voice-checked, names verified, zero blocking problems, built from the current version).
