@@ -20,9 +20,12 @@ import {
   Download,
   Keyboard,
   Pin,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import { api, ApiError } from '../../api/client';
 import type {
+  ChainStatus,
   GainMode,
   GateResponse,
   ItemKind,
@@ -55,6 +58,12 @@ import { IndexBuilderTab } from './IndexBuilderTab';
 import { SpeakerPicker, useRoster } from './SpeakerPicker';
 import { DraftIndicator, useEditDraft } from '../../lib/useEditDraft';
 import { ExpectedNamesPanel } from './ExpectedNamesPanel';
+
+interface UndoEntry {
+  description: string;
+  undo: () => Promise<void>;
+  redo: () => Promise<void>;
+}
 
 type WsSubTab = 'transcript' | 'front' | 'index' | 'checks' | 'audit';
 type QueueFilter = 'open' | 'inaudible' | 'gap' | 'speaker' | 'name' | 'record' | 'decided';
@@ -222,6 +231,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
   const [queueFilter, setQueueFilter] = useState<QueueFilter>(initialQueueFilter ?? 'open');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+  const [redoStack, setRedoStack] = useState<UndoEntry[]>([]);
 
   // Responsive drawer, Focus mode, popovers & page scroll tracking
   const [focusMode, setFocusMode] = useState(false);
@@ -296,6 +307,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
   const [namesOpen, setNamesOpen] = useState(false);
   const [rosterDrafts, setRosterDrafts] = useState<Record<string, string>>({});
   const [rosterBusy, setRosterBusy] = useState(false);
+  const [chainStatus, setChainStatus] = useState<ChainStatus | null>(null);
 
   const lineRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -306,18 +318,21 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
   const loadAll = useCallback(async () => {
     try {
       setLoadErr(null);
-      const [jRes, pRes, iRes, lRes, gRes] = await Promise.all([
+      const [jRes, pRes, iRes, lRes, gRes, cRes] = await Promise.all([
         api.getJob(jobId),
         api.getPages(jobId),
         api.getItems(jobId),
         api.getLines(jobId),
         api.getGate(jobId),
+        api.getChain(jobId).catch(() => null),
       ]);
       setJob(jRes);
       setPagesData(pRes);
       setItemsData(iRes);
       setLines(lRes.lines);
       setGate(gRes);
+      if (cRes) setChainStatus(cRes);
+
 
       const pendingItems = iRes.items.filter((x) => x.status === 'pending');
       setQueueFilter((prev) => {
@@ -627,6 +642,137 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     try {
       const idx = lines.findIndex((l) => l.id === activeSourceLine.id);
       const nextLine = idx >= 0 ? lines[idx + 1] : undefined;
+
+      const capturedLine = { ...activeSourceLine };
+      const capturedSplitAt = splitAt;
+      const capturedSourceText = sourceText;
+      const capturedSourceCode = codeOverride ?? sourceCode;
+      const capturedNextLine = nextLine ? { ...nextLine } : undefined;
+
+      let historyEntry: UndoEntry | null = null;
+      if (op === 'split') {
+        historyEntry = {
+          description: `split on ${humanTurnLabel(capturedLine.id)}`,
+          undo: async () => {
+            const curLines = (await api.getLines(jobId)).lines;
+            const targetIdx = curLines.findIndex((l) => l.id === capturedLine.id);
+            if (targetIdx === -1 || targetIdx + 1 >= curLines.length) {
+              throw new Error('Cannot undo split: target line no longer found.');
+            }
+            const l1 = curLines[targetIdx];
+            const l2 = curLines[targetIdx + 1];
+            await api.editLine(jobId, {
+              line_id: l1.id,
+              expect: l1.raw,
+              op: 'merge',
+              next_id: l2.id,
+              next_expect: l2.raw,
+              confirm_protected: true,
+            });
+          },
+          redo: async () => {
+            const curLines = (await api.getLines(jobId)).lines;
+            const target = curLines.find((l) => l.id === capturedLine.id);
+            if (!target) throw new Error('Cannot redo split: target line no longer found.');
+            await api.editLine(jobId, {
+              line_id: target.id,
+              expect: target.raw,
+              op: 'split',
+              at: capturedSplitAt,
+              confirm_protected: true,
+            });
+          },
+        };
+      } else if (op === 'merge' && capturedNextLine) {
+        historyEntry = {
+          description: `merge on ${humanTurnLabel(capturedLine.id)}`,
+          undo: async () => {
+            const curLines = (await api.getLines(jobId)).lines;
+            const target = curLines.find((l) => l.id === capturedLine.id);
+            if (!target) throw new Error('Cannot undo merge: line not found.');
+            await api.editLine(jobId, {
+              line_id: target.id,
+              expect: target.raw,
+              op: 'split',
+              at: capturedLine.text.length,
+              code: capturedNextLine.code,
+              confirm_protected: true,
+            });
+          },
+          redo: async () => {
+            const curLines = (await api.getLines(jobId)).lines;
+            const targetIdx = curLines.findIndex((l) => l.id === capturedLine.id);
+            if (targetIdx === -1 || targetIdx + 1 >= curLines.length) throw new Error('Cannot redo merge.');
+            const l1 = curLines[targetIdx];
+            const l2 = curLines[targetIdx + 1];
+            await api.editLine(jobId, {
+              line_id: l1.id,
+              expect: l1.raw,
+              op: 'merge',
+              next_id: l2.id,
+              next_expect: l2.raw,
+              confirm_protected: true,
+            });
+          },
+        };
+      } else if (op === 'edit') {
+        historyEntry = {
+          description: `edit on ${humanTurnLabel(capturedLine.id)}`,
+          undo: async () => {
+            const curLines = (await api.getLines(jobId)).lines;
+            const target = curLines.find((l) => l.id === capturedLine.id);
+            if (!target) throw new Error('Cannot undo edit: line not found.');
+            await api.editLine(jobId, {
+              line_id: target.id,
+              expect: target.raw,
+              op: 'edit',
+              text: capturedLine.text,
+              confirm_protected: true,
+            });
+          },
+          redo: async () => {
+            const curLines = (await api.getLines(jobId)).lines;
+            const target = curLines.find((l) => l.id === capturedLine.id);
+            if (!target) throw new Error('Cannot redo edit: line not found.');
+            await api.editLine(jobId, {
+              line_id: target.id,
+              expect: target.raw,
+              op: 'edit',
+              text: capturedSourceText,
+              confirm_protected: true,
+            });
+          },
+        };
+      } else if (op === 'relabel') {
+        historyEntry = {
+          description: `speaker change on ${humanTurnLabel(capturedLine.id)}`,
+          undo: async () => {
+            const curLines = (await api.getLines(jobId)).lines;
+            const target = curLines.find((l) => l.id === capturedLine.id);
+            if (!target) throw new Error('Cannot undo speaker change: line not found.');
+            await api.editLine(jobId, {
+              line_id: target.id,
+              expect: target.raw,
+              op: 'relabel',
+              code: capturedLine.code,
+              confirm_protected: true,
+            });
+          },
+          redo: async () => {
+            const curLines = (await api.getLines(jobId)).lines;
+            const target = curLines.find((l) => l.id === capturedLine.id);
+            if (!target) throw new Error('Cannot redo speaker change: line not found.');
+            await api.editLine(jobId, {
+              line_id: target.id,
+              expect: target.raw,
+              op: 'relabel',
+              code: capturedSourceCode,
+              confirm_protected: true,
+            });
+          },
+        };
+      }
+
       await api.editLine(jobId, {
         line_id: activeSourceLine.id,
         expect: activeSourceLine.raw,
@@ -643,6 +789,10 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
           ? `Speaker updated on ${humanTurnLabel(activeSourceLine.id)}.`
           : `Saved ${op} on ${humanTurnLabel(activeSourceLine.id)}.`
       );
+      if (historyEntry) {
+        setUndoStack((prev) => [...prev, historyEntry!]);
+        setRedoStack([]);
+      }
       lineDraft.clear();
       setSourceEditOpen(false);
       await loadAll();
@@ -660,6 +810,42 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
       } else {
         setActionErr(e instanceof ApiError ? e.message : String(e));
       }
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleUndo = async () => {
+    if (undoStack.length === 0 || actionBusy) return;
+    const entry = undoStack[undoStack.length - 1];
+    setActionBusy(true);
+    setActionErr(null);
+    try {
+      await entry.undo();
+      setUndoStack((prev) => prev.slice(0, -1));
+      setRedoStack((prev) => [...prev, entry]);
+      onToast(`Undid: ${entry.description}`);
+      await loadAll();
+    } catch (e) {
+      setActionErr(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleRedo = async () => {
+    if (redoStack.length === 0 || actionBusy) return;
+    const entry = redoStack[redoStack.length - 1];
+    setActionBusy(true);
+    setActionErr(null);
+    try {
+      await entry.redo();
+      setRedoStack((prev) => prev.slice(0, -1));
+      setUndoStack((prev) => [...prev, entry]);
+      onToast(`Redid: ${entry.description}`);
+      await loadAll();
+    } catch (e) {
+      setActionErr(e instanceof ApiError ? e.message : String(e));
     } finally {
       setActionBusy(false);
     }
@@ -797,6 +983,21 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
 
       if (inInput) return;
 
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+
       if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         setFocusMode((v) => !v);
@@ -841,7 +1042,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [subTab, selectedItem, selectedItemId, filteredQueue, playContextClip, selectItem]);
+  }, [subTab, selectedItem, selectedItemId, filteredQueue, playContextClip, selectItem, handleUndo, handleRedo]);
 
   if (loadErr) {
     return (
@@ -959,6 +1160,53 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
 
           {subTab === 'transcript' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  background: 'var(--color-surface)',
+                  border: '1px solid var(--color-divider)',
+                  borderRadius: 6,
+                  overflow: 'hidden',
+                  marginRight: 2,
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{
+                    padding: '3px 7px',
+                    height: 28,
+                    borderRadius: 0,
+                    opacity: undoStack.length === 0 ? 0.35 : 1,
+                    cursor: undoStack.length === 0 ? 'default' : 'pointer',
+                  }}
+                  disabled={undoStack.length === 0 || actionBusy}
+                  onClick={handleUndo}
+                  title={undoStack.length > 0 ? `Undo ${undoStack[undoStack.length - 1].description} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
+                  aria-label="Undo"
+                >
+                  <Undo2 size={13} />
+                </button>
+                <div style={{ width: 1, height: 16, background: 'var(--color-divider)' }} />
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{
+                    padding: '3px 7px',
+                    height: 28,
+                    borderRadius: 0,
+                    opacity: redoStack.length === 0 ? 0.35 : 1,
+                    cursor: redoStack.length === 0 ? 'default' : 'pointer',
+                  }}
+                  disabled={redoStack.length === 0 || actionBusy}
+                  onClick={handleRedo}
+                  title={redoStack.length > 0 ? `Redo ${redoStack[redoStack.length - 1].description} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
+                  aria-label="Redo"
+                >
+                  <Redo2 size={13} />
+                </button>
+              </div>
               {!focusMode && (
                 <div className="ps-popover">
                   <button
@@ -1135,6 +1383,8 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                     <div className="ps-kicker" style={{ marginBottom: 8 }}>Keyboard shortcuts</div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
                       {[
+                        ['Ctrl+Z', 'Undo last edit / split'],
+                        ['Ctrl+Y', 'Redo last edit'],
                         ['Space', 'Play / Pause'],
                         ['P', 'Play isolated clip'],
                         ['A', 'Accept proposal'],
@@ -1188,6 +1438,131 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
           ))}
         </nav>
       </div>
+
+      {/* Chain Status Banner */}
+      {chainStatus && chainStatus.state !== 'off' && chainStatus.state !== 'idle' && chainStatus.state !== 'review' && chainStatus.state !== 'complete' && (
+        <div
+          style={{
+            padding: '6px 16px',
+            fontSize: 13,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            background:
+              chainStatus.state === 'halted'
+                ? '#fef2f2'
+                : chainStatus.state === 'waiting_record'
+                ? '#f0f9ff'
+                : chainStatus.state === 'attention'
+                ? '#fffbeb'
+                : '#f8fafc',
+            borderBottom:
+              chainStatus.state === 'halted'
+                ? '1px solid #fecaca'
+                : chainStatus.state === 'waiting_record'
+                ? '1px solid #bae6fd'
+                : chainStatus.state === 'attention'
+                ? '1px solid #fde68a'
+                : '1px solid #e2e8f0',
+            color:
+              chainStatus.state === 'halted'
+                ? '#991b1b'
+                : chainStatus.state === 'waiting_record'
+                ? '#0369a1'
+                : chainStatus.state === 'attention'
+                ? '#92400e'
+                : '#334155',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {chainStatus.state === 'running' ? (
+              <RefreshCw size={14} className="spin" style={{ color: 'var(--color-primary)' }} />
+            ) : chainStatus.state === 'halted' ? (
+              <AlertTriangle size={15} style={{ color: '#dc2626' }} />
+            ) : (
+              <InfoPopover title="Pipeline Notice" summary={chainStatus.message} />
+            )}
+            <span>
+              <b>
+                {chainStatus.state === 'running'
+                  ? 'Unattended Chain Active:'
+                  : chainStatus.state === 'halted'
+                  ? 'Pipeline Halted:'
+                  : chainStatus.state === 'waiting_record'
+                  ? 'Record Confirmation Required:'
+                  : 'Action Needed:'}
+              </b>{' '}
+              {chainStatus.message}
+            </span>
+          </div>
+          {chainStatus.state === 'halted' && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ padding: '2px 10px', height: 26, fontSize: 12, flexShrink: 0 }}
+              onClick={async () => {
+                try {
+                  await api.resumeChain(jobId);
+                  onToast('Resumed automatic chain.');
+                  await loadAll();
+                } catch (e) {
+                  onToast(e instanceof ApiError ? e.message : String(e));
+                }
+              }}
+            >
+              <RefreshCw size={12} style={{ marginRight: 4 }} />
+              Resume Chain
+            </button>
+          )}
+          {chainStatus.action === 'refresh' && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              data-testid="chain-refresh"
+              style={{ padding: '2px 10px', height: 26, fontSize: 12, flexShrink: 0 }}
+              onClick={async () => {
+                try {
+                  const r = await api.refreshChain(jobId);
+                  onToast(`Bringing ${r.queued.length} check${r.queued.length === 1 ? '' : 's'} up to date.`);
+                  await loadAll();
+                } catch (e) {
+                  onToast(e instanceof ApiError ? e.message : String(e));
+                }
+              }}
+            >
+              <RefreshCw size={12} style={{ marginRight: 4 }} />
+              Bring checks up to date
+            </button>
+          )}
+        </div>
+      )}
+      {chainStatus && chainStatus.state === 'off' && job?.audio_exists && (
+        <div
+          data-testid="chain-off"
+          style={{ padding: '4px 16px', fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--color-divider)' }}
+        >
+          <span style={{ color: 'var(--color-muted)' }}>
+            The remaining steps (skipped-speech sweep, inaudible recovery, speaker check, name check at the audio) are
+            started by hand on this job.
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={async () => {
+              try {
+                await api.updateJob(jobId, { auto_pipeline: true });
+                onToast('The remaining steps will now run by themselves.');
+                await loadAll();
+              } catch (e) {
+                onToast(e instanceof ApiError ? e.message : String(e));
+              }
+            }}
+          >
+            Run them by themselves
+          </button>
+        </div>
+      )}
 
       {/* Tab Body */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -2365,7 +2740,7 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                             ))}
                           </div>
 
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
@@ -2382,6 +2757,18 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                             >
                               <GitMerge size={13} /> Merge w/ next
                             </button>
+                            {undoStack.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ gap: 4, marginLeft: 'auto' }}
+                                disabled={actionBusy}
+                                onClick={handleUndo}
+                                title={`Undo ${undoStack[undoStack.length - 1].description} (Ctrl+Z)`}
+                              >
+                                <Undo2 size={12} /> Undo
+                              </button>
+                            )}
                           </div>
 
                           <div style={{ display: 'flex', gap: 6, alignItems: 'center', borderTop: '1px solid var(--color-divider)', paddingTop: 8 }}>

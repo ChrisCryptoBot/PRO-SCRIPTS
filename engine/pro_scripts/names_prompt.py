@@ -24,10 +24,10 @@ from .store import JobFiles, now_iso, read_json, write_json
 STORE = "expected_names.json"
 TOKEN_LIMIT = 200                 # what the recognizer effectively reads; names past it are not sent
 PREFIX = "Court hearing. "
-SOURCE_WEIGHT = {"reporter": 120, "job": 100, "papers": 80, "case": 70, "directory": 40}
+SOURCE_WEIGHT = {"reporter": 120, "job": 100, "papers": 80, "case": 70, "curriculum": 50, "directory": 40}
 ROLE_WEIGHT = {"judge": 12, "party": 15, "attorney": 10, "witness": 8, "clerk": 3}
 SOURCE_LABEL = {"reporter": "added by you", "job": "from the job", "papers": "from the case papers",
-                "case": "from the case glossary", "directory": "from the court directory"}
+                "case": "from the case glossary", "curriculum": "from the course glossary", "directory": "from the court directory"}
 
 _TITLES = {"mr", "mrs", "ms", "miss", "dr", "judge", "hon", "honorable", "justice", "atty"}
 _STOP = {
@@ -323,6 +323,14 @@ def gather(job_path, state, case=None, directory=None):
             add(n["name"], "papers", n["role"], "%s in %s" % (n["why"], fn))
     for g in (case or {}).get("glossary") or []:
         add(g.get("preferred") or g.get("term"), "case", "", "in the case glossary")
+    try:
+        from .curriculum import find_matching_terms
+        papers_txt = " ".join([txt for _, txt in (_paper_texts(files) or [])])
+        full_ctx = " ".join([rec.get("title") or "", rec.get("hearing_type") or "", papers_txt])
+        for match in find_matching_terms(full_ctx):
+            add(match.get("term"), "curriculum", "legal term", "matched in case text (course glossary)")
+    except Exception:
+        pass
     court = (rec.get("court") or "").strip().lower()
     for d in directory or []:
         dc = (d.get("court") or "").strip().lower()

@@ -193,6 +193,11 @@ def summary(job_path, settings):
     delivered = latest["delivered"][-1] if latest and latest.get("delivered") else None
     cause = rec.get("cause") or pj.get("front", {}).get("1", "").replace("CAUSE NO.", "").strip()
     g = gate(job_path, settings=settings, files=files, data=data, st=st, vs=vs)
+    try:
+        from . import chain as chain_mod
+        chain_state = chain_mod.status(job_path)
+    except Exception:                                    # the list of jobs must still load
+        chain_state = {"state": "off"}
     has_parts = any(
         open(f, encoding="utf-8-sig").read().strip()
         for f in glob.glob(os.path.join(files.parts_dir(), "part*.txt"))
@@ -266,6 +271,7 @@ def summary(job_path, settings):
         "delivered": delivered,
         "alignment": alignment_state(files),
         "gate": g,
+        "chain": chain_state,
         "workflow_status": wf,
         "has_transcript": bool(has_parts),
         "speaker_roster": {
@@ -347,8 +353,10 @@ def _eval_undrafted(data, text_only, body, cur_parts, pending):
     return "passed", "0 pending (%d first-pass words compared)" % int(chk.get("words") or 0), 0
 
 
-def _eval_names(data, has_parts, cur_parts, pending):
-    """Names: a name check that never ran, or ran against nothing, is not 'no problems found'."""
+def _eval_names(data, has_parts, cur_parts, pending, audio_run=None):
+    """Names: a name check that never ran, or ran against nothing, is not 'no problems found'.
+    `audio_run` is the latest run of the name check at the audio (E-7) when this job requires it (an automatic job
+    with a recording); then that check must also have run cleanly on the current draft."""
     nc = data.get("name_check")
     if not has_parts:
         return "failed", "no transcript drafted yet", 0
@@ -358,9 +366,20 @@ def _eval_names(data, has_parts, cur_parts, pending):
         return "failed", "no expected names are set up, so no name could be checked - add the case names and run the name check", 0
     if nc.get("parts_sha256") != cur_parts:
         return "stale", "stale - draft changed since the name check; run it again", pending
+    nv = data.get("name_verify") or {}
+    if audio_run is not None:
+        st = audio_run.get("status", "not_started")
+        if st in _FAILED_STATUSES:
+            return "failed", "name check at the audio %s - run it again" % st, 0
+        if st != "done":
+            return "failed", "name check at the audio %s" % ("not run" if st == "not_started" else st), 0
+        if audio_run.get("stale") or nv.get("parts_sha256") != cur_parts:
+            return "stale", "stale - draft changed since the name check at the audio; run it again", pending
     if pending > 0:
         return "flagged", "%d pending" % pending, pending
-    return "passed", "0 pending (%d name(s) compared)" % int(nc["terms"]), 0
+    heard = (" ; %d of %d heard as written at the audio" % (nv.get("verified", 0), nv.get("occurrences", 0))
+             if audio_run is not None and nv.get("occurrences") else "")
+    return "passed", "0 pending (%d name(s) compared%s)" % (int(nc["terms"]), heard), 0
 
 
 def _row_pending_hash(data, rid):
@@ -495,7 +514,11 @@ def gate(job_path, settings, files=None, data=None, st=None, vs=None):
     und_res = _eval_undrafted(data, text_only_gate, body, cur_parts, pend_und)
 
     # 6. Names verified
-    nam_res = _eval_names(data, has_parts, cur_parts, pend("name"))
+    # E-7: an automatic job with a recording must also have had its names checked at the audio
+    nv_needed = has_audio and not text_only_gate and (
+        rec.get("auto_pipeline") or by_stage.get("names", {}).get("status", "not_started") != "not_started")
+    nam_res = _eval_names(data, has_parts, cur_parts, pend("name"),
+                          audio_run=by_stage.get("names", {}) if nv_needed else None)
 
     # 7-8. Build checks and currency
     r_build = by_stage.get("build", {})

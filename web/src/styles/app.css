@@ -841,6 +841,20 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  transition: height 0.15s ease, padding 0.15s ease;
+}
+.wave-dock.is-collapsed {
+  padding: 3px 16px 5px;
+  gap: 2px;
+}
+.wave-dock-resizer {
+  cursor: ns-resize;
+  user-select: none;
+  touch-action: none;
+}
+.wave-dock-resizer:hover .wave-dock-handle,
+.wave-dock-resizer.is-active .wave-dock-handle {
+  background: var(--color-accent) !important;
 }
 .wave-scrub-tick {
   position: absolute;

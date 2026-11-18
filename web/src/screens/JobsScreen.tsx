@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { ChainAlerts } from '../components/ChainAlerts';
 import { InboxIndicator } from '../components/WatchFolder';
 import {
   Download,
@@ -380,6 +381,7 @@ export const JobsScreen: React.FC<JobsScreenProps> = ({
   return (
     <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <InboxIndicator onOpenSettings={onOpenSettings} />
+      <ChainAlerts jobs={jobs} onOpen={(id) => onOpenWorkspace(id)} />
       {/* "UP NEXT" COMMAND CENTER */}
       <section
         aria-label="Up next queue"

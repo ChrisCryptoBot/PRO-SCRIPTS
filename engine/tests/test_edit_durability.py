@@ -79,6 +79,13 @@ def test_a_real_hard_killed_process_never_leaves_a_half_written_part_file(sample
     time.sleep(0.3)
     p.kill()
     p.wait()
-    text = open(target, encoding="utf-8").read()
+    for _ in range(100):                                      # Windows can hold the file for a moment after a kill
+        try:
+            text = open(target, encoding="utf-8").read()
+            break
+        except PermissionError:
+            time.sleep(0.05)
+    else:
+        raise AssertionError("the file stayed locked after the process was killed")
     rows = text.splitlines()
     assert len(rows) == 2000 and len(set(rows)) == 1          # all 2000 lines, all from one write

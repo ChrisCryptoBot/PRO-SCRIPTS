@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
-from . import __version__, audio, audit, drafts, exports, frontmatter, inbox, indexspec, items as items_mod, jobs, names_prompt, smart_draft, workspace
+from . import __version__, audio, audit, chain, drafts, exports, frontmatter, inbox, indexspec, items as items_mod, jobs, metrics, name_verify, names_prompt, smart_draft, undrafted, workspace
 from .apply import Conflict
 from .config import APP_DIR, BuilderNotFoundError, PipelineNotFoundError, load_settings
 from .pages import render_pages
@@ -92,6 +92,11 @@ def _on_finished(job_path, stage, run_id, status):
             m = jobs.finalize_build(job_path, v, vdir, who)
             BROKER.publish({"type": "build_ready", "job_id": job_id, "version": v,
                             "pages": m and m["pages"], "blocking": m and m["blocking"]})
+    if status in ("failed", "interrupted", "cancelled"):
+        st_row = next((r for r in stage_table(files) if r["stage"] == stage), {})
+        summary = st_row.get("error_summary") or "The step did not finish."
+        chain.note_halt(job_path, stage, run_id, summary)
+
     if stage == "transcribe" and status == "done":
         rec = read_json(files.record, {})
         if rec.get("auto_pipeline"):
@@ -121,26 +126,26 @@ def _on_finished(job_path, stage, run_id, status):
                 )
                 items_mod.refresh(job_path)
                 BROKER.publish({"type": "stage_finished", "job_id": job_id, "stage": "draft"})
-                if os.path.exists(S.crp) and os.path.exists(S.pipeline_python):
-                    RUNNER.enqueue(job_path, "align", run_by=rec.get("created_by") or "VeriKat Auto")
             except Exception as e:
                 BROKER.publish({"type": "engine_error", "message": "Auto-draft failed: %s" % e})
-    if stage == "align" and status == "done":
-        rec = read_json(files.record, {})
-        pj = files.pipeline_job()
-        if rec.get("auto_pipeline") and pj.get("audio") and os.path.exists(S.crp) and os.path.exists(S.pipeline_python):
-            already_spk = any(r.get("stage") == "speakers" and r.get("status") in ("done", "running", "queued") for r in runs(files))
-            if not already_spk:
-                RUNNER.enqueue(job_path, "speakers", run_by=rec.get("created_by") or "VeriKat Auto")
-    if status == "done" and stage in ("findcall", "gaps", "recover", "speakers", "build", "align"):
+
+    if status == "done":
         data = items_mod.refresh(job_path)
         c = items_mod.counts(data)
         BROKER.publish({"type": "items_refreshed", "job_id": job_id, "counts": c})
         if stage == "findcall" and c["record"]:
             BROKER.publish({"type": "needs_input", "job_id": job_id, "what": "Confirm record start and end"})
 
+    rec = read_json(files.record, {})
+    if rec.get("auto_pipeline") and status == "done":
+        try:
+            chain.advance(job_path, RUNNER.enqueue)
+        except Exception as e:
+            BROKER.publish({"type": "engine_error", "message": "Chain advance failed: %s" % e})
+
 
 RUNNER = Runner(S, publish=BROKER.publish, on_finished=_on_finished)
+
 
 
 def _inbox_start_chain(job_path, who):
@@ -306,7 +311,11 @@ class PatchJob(BaseModel):
 
 @app.patch("/api/jobs/{job_id}")
 def patch_job(job_id: str, b: PatchJob):
-    return jobs.update_record_meta(jp(job_id), b.patch, need_who(b.who))
+    p = jp(job_id)
+    rec = jobs.update_record_meta(p, b.patch, need_who(b.who))
+    if (b.patch or {}).get("auto_pipeline"):
+        _chain_advance(p)                                # turning the chain on for a job starts whatever is due
+    return rec
 
 
 @app.delete("/api/jobs/{job_id}")
@@ -405,8 +414,45 @@ def decide(job_id: str, item_id: str, b: Decide):
     res = jobs.decide(p, item_id, b.action, need_who(b.who), b.edit, b.note, b.confirm_protected)
     if res.get("applied"):
         _maybe_realign(p, b.who)
+    _chain_advance(p)
     BROKER.publish({"type": "item_decided", "job_id": REG_job_id(p), "item": item_id, "action": b.action})
     return res
+
+
+@app.get("/api/jobs/{job_id}/chain")
+def get_chain(job_id: str):
+    p = jp(job_id)
+    return chain.status(p)
+
+
+class ChainResume(BaseModel):
+    who: str = ""
+
+
+@app.post("/api/jobs/{job_id}/chain/resume")
+def resume_chain(job_id: str, b: ChainResume):
+    p = jp(job_id)
+    who = need_who(b.who)
+    stg = chain.advance(p, RUNNER.enqueue, who=who, resume=True)
+    return {"resumed": bool(stg), "stage": stg, "status": chain.status(p)}
+
+
+@app.post("/api/jobs/{job_id}/chain/refresh")
+def refresh_chain(job_id: str, b: ChainResume):
+    """A person brings every out-of-date step up to date (they queue one behind the other)."""
+    p = jp(job_id)
+    who = need_who(b.who)
+    queued = chain.advance(p, RUNNER.enqueue, who=who, refresh=True) or []
+    return {"queued": queued if isinstance(queued, list) else [queued], "status": chain.status(p)}
+
+
+def _chain_advance(p):
+    """Start whatever the chain says is due now.  Never raises: a problem is published and the status explains it."""
+    try:
+        if (read_json(JobFiles(p).record, {}) or {}).get("auto_pipeline"):
+            chain.advance(p, RUNNER.enqueue)
+    except Exception as e:
+        BROKER.publish({"type": "engine_error", "message": "The automatic chain could not start the next step: %s" % e})
 
 
 class Bulk(BaseModel):
@@ -451,7 +497,10 @@ class Record(BaseModel):
 
 @app.post("/api/jobs/{job_id}/record")
 def set_record(job_id: str, b: Record):
-    return jobs.set_record(jp(job_id), b.start, b.end, need_who(b.who))
+    p = jp(job_id)
+    res = jobs.set_record(p, b.start, b.end, need_who(b.who))
+    _chain_advance(p)                                    # confirming the record is what the rest of the chain waits for
+    return res
 
 
 # --------------------------------------------------------------------------- stages
@@ -810,6 +859,7 @@ def _names_payload(p, ranked=None):
         texts = []
     out = names_prompt.payload(p, ranked=ranked, last_sent_sha=(last or {}).get("asr_prompt_sha256"), texts=texts)
     out["transcribed_with_a_prompt"] = bool(last)
+    out["audio_check"] = items_mod.load(files).get("name_verify")       # E-7: what the name check at the audio found
     return out
 
 
@@ -1187,6 +1237,29 @@ def job_portal(job_id: str):
         "review_notes": notes,
         "ai_mode": workspace.get_workspace(S).get("ai_assist"),
     }
+
+
+# --------------------------------------------------------------------------- course glossary (local only)
+@app.get("/api/curriculum/terms")
+def get_curriculum_terms(category: str | None = None):
+    from . import curriculum
+    if category:
+        entries = curriculum.get_terms_by_category(category)
+    else:
+        entries = curriculum.get_all_terms()
+    data = curriculum.load_curriculum()
+    return {
+        "institution": data.get("institution", ""),          # from the local, git-ignored file
+        "program": data.get("program", ""),
+        "total": len(entries),
+        "entries": entries,
+    }
+
+
+@app.post("/api/curriculum/sync")
+def sync_curriculum(folder: str | None = None):
+    from . import curriculum
+    return curriculum.sync_from_folder(folder)
 
 
 # Optional built SPA hosting for single-process local distribution

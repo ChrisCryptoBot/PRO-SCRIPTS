@@ -145,6 +145,18 @@ export interface VersionRow {
   degraded?: { what: string; note: string };
 }
 
+export interface ChainStatus {
+  state: 'off' | 'running' | 'halted' | 'waiting_record' | 'attention' | 'review' | 'complete' | 'idle';
+  stage?: string | null;
+  message?: string;
+  action?: 'resume' | 'redraft' | 'run_by_hand' | 'needs_you' | 'confirm_record' | 'review' | 'refresh' | null;
+  next?: string | null;
+  /** Labels of finished steps that went out of date (after edits or a record change); they are not re-run by
+   *  themselves, a person brings them up to date with one click. */
+  stale?: string[];
+  stale_stages?: string[];
+}
+
 export type FormatJurisdictionId =
   | 'texas_ufm'
   | 'federal_jcus'
@@ -160,6 +172,8 @@ export type ProceedingTypeId =
 
 export interface JobSummary {
   job_id: string;
+  /** The unattended chain's state (E-3), for the Jobs screen. */
+  chain?: ChainStatus;
   job_path?: string;
   case: string;
   title?: string;
@@ -479,6 +493,17 @@ export interface ExpectedNamesResponse {
   /** Names the first pass wrote two ways: offered, never added without a person. */
   suggestions: Array<{ spellings: string[]; counts: number[] }>;
   warning: string | null;
+  /** E-7: what the name check at the audio found last time it ran. */
+  audio_check?: {
+    occurrences: number;
+    verified: number;
+    proposed: number;
+    doubted: number;
+    unconfirmed?: number;
+    skipped?: number;
+    capped?: boolean;
+    note?: string;
+  } | null;
 }
 
 export interface InboxEvent {

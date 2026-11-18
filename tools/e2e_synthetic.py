@@ -47,23 +47,48 @@ def run(job, stage, args=()):
     print("  %-11s done in %ss" % (stage, s.get("duration_s")))
 
 
+def wait_chain(job, timeout=3600):
+    """E-3: let the unattended chain work; return its state once it stops for a person.  A halt fails the run."""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        st = call("GET", "/jobs/%s/chain" % job)
+        q = [x for x in call("GET", "/jobs/%s/stages" % job)["runs"] if x.get("status") in ("queued", "running")]
+        if st["state"] == "halted":
+            raise SystemExit("chain halted: %s" % st["message"])
+        if st["state"] not in ("running", "idle") and not q:
+            return st
+        time.sleep(3)
+    raise SystemExit("timeout waiting for the chain")
+
+
 def main(job_json):
     h = call("GET", "/health")
     print("engine", h["engine"], "| pipeline ok:", h["pipeline_python_ok"] and h["crp_ok"])
     job = call("POST", "/jobs/import", json={"who": WHO, "job_path": job_json,
                                              "record": {"title": "Stone - Motion to Continue", "client": "Sample Reporter"}})["job_id"]
     print("imported", job)
+    # E-3 / E-7: this run lets the chain do the work, and gives it the case's expected names (fictional)
+    call("PATCH", "/jobs/%s" % job, json={"who": WHO, "patch": {"auto_pipeline": True}})
+    call("PUT", "/jobs/%s/expected-names" % job, json={"who": WHO, "items": [
+        {"name": "Marisol Reyes", "pinned": True}, {"name": "Thomas Grant"}, {"name": "Avery Stone"},
+        {"name": "Hollis"}]})
 
-    run(job, "transcribe")
-    run(job, "findcall")
+    run(job, "transcribe")                       # the chain finds the record and aligns by itself after this
+    st = wait_chain(job)
+    print("chain stopped for a person:", st["state"], "-", st["message"])
     items = call("GET", "/jobs/%s/items" % job)
     rec = [i for i in items["items"] if i["kind"] == "record"][0]
     print("record proposal:", rec["proposal"], "| needs input:", items["counts"]["record"])
     call("POST", "/jobs/%s/items/%s/decide" % (job, rec["id"]), json={"who": WHO, "action": "accept"})
     print("record confirmed ->", call("GET", "/jobs/%s" % job)["body_minutes"])
 
-    for st in ("gaps", "align", "recover", "speakers"):
-        run(job, st)
+    st = wait_chain(job)                          # sweep, recovery, speaker check, name check at the audio
+    print("chain stopped for a person:", st["state"], "-", st["message"])
+    for x in call("GET", "/jobs/%s/stages" % job)["stages"]:
+        if x.get("status") == "done":
+            print("  %-11s done in %ss (by %s)" % (x["stage"], x.get("duration_s"), x.get("run_by")))
+    nv = call("GET", "/jobs/%s/expected-names" % job).get("audio_check") or {}
+    print("name check at the audio:", {k: nv.get(k) for k in ("occurrences", "verified", "proposed", "doubted", "unconfirmed")})
     items = call("GET", "/jobs/%s/items" % job)
     print("open items:", items["counts"])
     for it in items["items"]:
@@ -125,6 +150,11 @@ def main(job_json):
     sc = call("POST", "/jobs/%s/assist/glossary-scan" % job, json={"who": WHO, "extra_terms": [
         "Reyes", "Grant", "Hollis", "Stone"]})
     print("name check:", sc)
+    # the person's edits made some checks out of date; bring them up to date (one click in the app)
+    r = call("POST", "/jobs/%s/chain/refresh" % job, json={"who": WHO})
+    print("brought up to date:", r["queued"])
+    st = wait_chain(job)
+    print("chain:", st["state"], "-", st["message"])
     for it in call("GET", "/jobs/%s/items" % job)["items"]:
         if it["kind"] == "name" and it["status"] == "pending":
             call("POST", "/jobs/%s/items/%s/decide" % (job, it["id"]),

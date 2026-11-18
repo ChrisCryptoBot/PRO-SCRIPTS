@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, SkipBack, SkipForward, AlertTriangle } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import { api } from '../api/client';
 import type { GainMode, ItemKind } from '../api/types';
 import { hms, mmss } from '../lib/ufmWrap';
@@ -82,6 +82,73 @@ export const AudioDock: React.FC<AudioDockProps> = ({
   const [clipBusy, setClipBusy] = useState(false);
   const [mediaDuration, setMediaDuration] = useState<number>(0);
   const [realPeaks, setRealPeaks] = useState<number[] | null>(null);
+
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('ps_audio_dock_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [dockHeight, setDockHeight] = useState<number>(() => {
+    try {
+      const v = localStorage.getItem('ps_audio_dock_height');
+      return v ? Math.max(90, Math.min(320, Number(v))) : 125;
+    } catch {
+      return 125;
+    }
+  });
+  const [isResizing, setIsResizing] = useState(false);
+
+  const toggleCollapsed = () => {
+    setCollapsed((cur) => {
+      const next = !cur;
+      try {
+        localStorage.setItem('ps_audio_dock_collapsed', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleResizeStart = (e: React.PointerEvent) => {
+    e.preventDefault();
+    setIsResizing(true);
+    const startY = e.clientY;
+    const startH = collapsed ? 125 : dockHeight;
+    if (collapsed) setCollapsed(false);
+
+    const onPointerMove = (ev: PointerEvent) => {
+      const deltaY = startY - ev.clientY;
+      const newH = Math.max(70, Math.min(350, startH + deltaY));
+      if (newH < 80) {
+        setCollapsed(true);
+      } else {
+        setCollapsed(false);
+        setDockHeight(newH);
+      }
+    };
+
+    const onPointerUp = (ev: PointerEvent) => {
+      setIsResizing(false);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      const deltaY = startY - ev.clientY;
+      const finalH = Math.max(70, Math.min(350, startH + deltaY));
+      if (finalH >= 80) {
+        try {
+          localStorage.setItem('ps_audio_dock_height', String(Math.round(finalH)));
+          localStorage.setItem('ps_audio_dock_collapsed', '0');
+        } catch {}
+      } else {
+        try {
+          localStorage.setItem('ps_audio_dock_collapsed', '1');
+        } catch {}
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  };
 
   useEffect(() => {
     if (!audioPresent) {
@@ -244,6 +311,14 @@ export const AudioDock: React.FC<AudioDockProps> = ({
     onTimeChange(next);
   };
 
+  const seekTo = (sec: number) => {
+    const next = Math.min(effectiveDuration, Math.max(0, sec));
+    if (audioRef.current) audioRef.current.currentTime = next;
+    onTimeChange(next);
+  };
+
+  const waveHeight = Math.max(30, Math.min(180, dockHeight - 75));
+
   const handlePointerDown = (e: React.PointerEvent, mode: 'scrub' | 'start' | 'end') => {
     e.preventDefault();
     e.stopPropagation();
@@ -320,7 +395,7 @@ export const AudioDock: React.FC<AudioDockProps> = ({
   }
 
   return (
-    <div className="wave-dock">
+    <div className={`wave-dock ${collapsed ? 'is-collapsed' : ''}`}>
       <audio
         ref={audioRef}
         src={audioPresent ? api.audioUrl(jobId) : undefined}
@@ -340,31 +415,188 @@ export const AudioDock: React.FC<AudioDockProps> = ({
       />
       <audio ref={clipAudioRef} preload="none" />
 
-      {/* Timeline strip with ruler, dedicated boundary cap lane, dense waveform, and item pin rail */}
-      <div>
-        <div className="wave-ruler">
-          {rulerMarks.map((rm, idx) => (
-            <span
-              key={idx}
-              style={{
-                position: 'absolute',
-                left: `${rm.pct}%`,
-                transform:
-                  idx === 0 ? 'none' : idx === rulerMarks.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)',
-              }}
-            >
-              {rm.label}
-            </span>
-          ))}
-        </div>
-
-        <div className="wave-markers-lane" aria-hidden="true" />
-
+      {/* Draggable & Collapsible Resize Handle Bar */}
+      <div
+        className={`wave-dock-resizer ${isResizing ? 'is-active' : ''}`}
+        onPointerDown={handleResizeStart}
+        onDoubleClick={toggleCollapsed}
+        title="Drag up/down to resize sound bar · Double-click to collapse/expand"
+        style={{
+          height: 10,
+          marginTop: -3,
+          marginBottom: 2,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'ns-resize',
+          userSelect: 'none',
+          position: 'relative',
+        }}
+      >
         <div
-          ref={waveRef}
-          className="wave"
-          tabIndex={0}
-          role="slider"
+          className="wave-dock-handle"
+          style={{
+            width: 48,
+            height: 4,
+            borderRadius: 2,
+            background: isResizing ? 'var(--color-accent)' : 'var(--color-divider)',
+            transition: 'background 0.15s ease',
+          }}
+        />
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleCollapsed();
+          }}
+          className="btn btn-ghost btn-sm"
+          style={{
+            position: 'absolute',
+            right: 8,
+            top: -3,
+            height: 20,
+            padding: '1px 6px',
+            fontSize: 10.5,
+            color: 'var(--color-muted)',
+            gap: 2,
+          }}
+          title={collapsed ? 'Expand audio dock' : 'Collapse audio dock'}
+        >
+          {collapsed ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          <span style={{ fontSize: 10 }}>{collapsed ? 'Expand Sound Bar' : 'Collapse'}</span>
+        </button>
+      </div>
+
+      {collapsed ? (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '2px 0 4px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              style={{ width: 26, height: 26 }}
+              onClick={() => seekBy(-2)}
+              disabled={!audioPresent}
+              title="Back 2 seconds (Left arrow)"
+              aria-label="Back 2 seconds"
+            >
+              <SkipBack size={12} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ink btn-icon"
+              style={{ width: 26, height: 26 }}
+              onClick={togglePlay}
+              disabled={!audioPresent}
+              title="Play / Pause (Space)"
+              aria-label={playing ? 'Pause audio' : 'Play audio'}
+            >
+              {playing ? <Pause size={12} /> : <Play size={12} />}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-icon"
+              style={{ width: 26, height: 26 }}
+              onClick={() => seekBy(2)}
+              disabled={!audioPresent}
+              title="Forward 2 seconds (Right arrow)"
+              aria-label="Forward 2 seconds"
+            >
+              <SkipForward size={12} />
+            </button>
+
+            <div className="tnum" style={{ font: '600 11.5px var(--font-mono)', marginLeft: 6 }}>
+              {hms(currentTime)}{' '}
+              <span style={{ color: 'var(--color-neutral-600)' }}>/ {hms(effectiveDuration)}</span>
+            </div>
+
+            {/* Compact scrubber line */}
+            <div
+              style={{
+                width: 140,
+                height: 5,
+                background: 'var(--color-neutral-200)',
+                borderRadius: 2.5,
+                overflow: 'hidden',
+                marginLeft: 8,
+                cursor: 'pointer',
+              }}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                seekTo(pct * effectiveDuration);
+              }}
+              title="Click to seek"
+            >
+              <div
+                style={{
+                  width: `${Math.min(100, (currentTime / (effectiveDuration || 1)) * 100)}%`,
+                  height: '100%',
+                  background: 'var(--color-accent)',
+                }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span className="ps-kicker" style={{ fontSize: 10.5 }}>
+              Audio {gain === 'none' ? 'Raw' : gain === 'agc' ? 'Auto-Level' : 'Boost ×8'} · {speed}×
+            </span>
+            <label className="checkbox" style={{ fontSize: 11.5 }} title="Automatically scroll the transcript page as audio plays">
+              <input
+                type="checkbox"
+                checked={follow}
+                onChange={(e) => onFollowChange(e.target.checked)}
+              />
+              <span className="box" />
+              <span>Auto-scroll</span>
+            </label>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: 11, padding: '2px 8px', height: 24, gap: 4 }}
+              onClick={toggleCollapsed}
+              title="Expand full waveform scrubber"
+            >
+              <ChevronUp size={12} /> Full Audio Player
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Timeline strip with ruler, dedicated boundary cap lane, dense waveform, and item pin rail */}
+          <div>
+            <div className="wave-ruler">
+              {rulerMarks.map((rm, idx) => (
+                <span
+                  key={idx}
+                  style={{
+                    position: 'absolute',
+                    left: `${rm.pct}%`,
+                    transform:
+                      idx === 0 ? 'none' : idx === rulerMarks.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)',
+                  }}
+                >
+                  {rm.label}
+                </span>
+              ))}
+            </div>
+
+            <div className="wave-markers-lane" aria-hidden="true" />
+
+            <div
+              ref={waveRef}
+              className="wave"
+              style={{ height: waveHeight }}
+              tabIndex={0}
+              role="slider"
           aria-label="Audio scrubber"
           aria-valuemin={0}
           aria-valuemax={Math.round(effectiveDuration)}
@@ -445,7 +677,7 @@ export const AudioDock: React.FC<AudioDockProps> = ({
                   style={{
                     flex: '1 1 0',
                     minWidth: 1,
-                    height: Math.max(3, Math.round(bar.amp * 30)),
+                    height: Math.max(3, Math.round(bar.amp * (waveHeight - 10))),
                     background: isPast
                       ? 'var(--color-text)'
                       : inRecord
@@ -678,6 +910,8 @@ export const AudioDock: React.FC<AudioDockProps> = ({
           </label>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };

@@ -42,7 +42,7 @@ def test_gate_blocks_until_every_standard_is_met(sample_job):
 
 def test_stage_table_lists_every_stage_in_order(sample_job):
     st = stage_table(JobFiles(sample_job))
-    assert [s["stage"] for s in st] == ["transcribe", "findcall", "gaps", "draft", "align", "recover", "speakers", "build"]
+    assert [s["stage"] for s in st] == ["transcribe", "findcall", "gaps", "draft", "align", "recover", "speakers", "names", "build"]
     assert all(s["status"] == "not_started" for s in st)
 
 

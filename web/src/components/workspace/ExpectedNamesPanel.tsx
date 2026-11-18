@@ -125,6 +125,14 @@ export const ExpectedNamesPanel: React.FC<{
             This list changed after the recording was transcribed. Re-run Transcribe so the recognizer uses it.
           </div>
         )}
+        {data.audio_check && data.audio_check.occurrences > 0 && (
+          <div data-testid="names-audio-check" style={{ marginTop: 4 }}>
+            Checked at the audio: {data.audio_check.verified} of {data.audio_check.occurrences} heard as written
+            {data.audio_check.proposed ? ` · ${data.audio_check.proposed} spelling fix${data.audio_check.proposed === 1 ? '' : 'es'} to review` : ''}
+            {data.audio_check.doubted ? ` · ${data.audio_check.doubted} heard differently, to listen to` : ''}
+            {data.audio_check.unconfirmed ? ` · ${data.audio_check.unconfirmed} unclear (not flagged)` : ''}.
+          </div>
+        )}
         {data.warning && (
           <div role="alert" style={{ marginTop: 4, color: 'var(--status-red-fg)' }}>
             {data.warning}

@@ -22,12 +22,15 @@ from .parts import parts_hash
 from .store import JobFiles, append_jsonl, atomic_write_text, now_iso, read_json, read_jsonl
 
 # "draft" runs inside the engine (drafts.py), every other stage is `crp.py <job> <stage>`
-STAGES = ["transcribe", "findcall", "gaps", "draft", "align", "recover", "speakers", "build"]
+STAGES = ["transcribe", "findcall", "gaps", "draft", "align", "recover", "speakers", "names", "build"]
 IN_PROCESS = {"draft"}
 ARGS = {"findcall": ["findcall", "--json"]}
-REFRESH_AFTER = {"findcall", "gaps", "recover", "speakers", "build", "align"}
+REFRESH_AFTER = {"findcall", "gaps", "recover", "speakers", "build", "align", "names"}
+# stages that are not `crp.py <job> <stage>`: the engine prepares, a worker script runs with the pipeline's Python,
+# the engine finishes (E-7).  Any failure in either engine step fails the stage, loudly.
+WORKER_STAGES = {"names": os.path.join(os.path.dirname(os.path.abspath(__file__)), "name_verify_worker.py")}
 LABEL = {"transcribe": "Transcription", "findcall": "Find the record", "gaps": "Skipped-speech sweep",
-         "draft": "First draft (part files)", "align": "Line-to-audio alignment", "recover": "Inaudible recovery", "speakers": "Speaker check",
+         "draft": "First draft (part files)", "align": "Line-to-audio alignment", "recover": "Inaudible recovery", "speakers": "Speaker check", "names": "Name check at the audio",
          "build": "Build + checks"}
 
 
@@ -91,7 +94,7 @@ def stage_table(files):
     # If downstream stages (align/recover/speakers/build) already completed on an imported or pre-drafted job,
     # part files on disk represent an already-completed Stage 4 draft unless overwritten later.
     if by.get("draft", {}).get("status") == "not_started" and any(
-        by.get(s, {}).get("status") == "done" for s in ("align", "recover", "speakers", "build")
+        by.get(s, {}).get("status") == "done" for s in ("align", "recover", "speakers", "names", "build")
     ):
         by["draft"]["status"] = "done"
         by["draft"]["detail"] = "part files on disk"
@@ -124,14 +127,19 @@ def stage_table(files):
         stage_ts = r.get("started_at") or r.get("finished_at") or ""
         if r["stage"] == "draft" and drafted_at and gaps_at and drafted_at < gaps_at:
             r["stale"] = True
-        if drafted_at and r["stage"] in ("align", "recover", "speakers", "build"):
+        if drafted_at and r["stage"] in ("align", "recover", "speakers", "names", "build"):
             if stage_ts < drafted_at or (stage_ts == drafted_at and draft_idx > latest_idx.get(r["stage"], -1)):
                 r["stale"] = True
-        if record_changed_at and r["stage"] in ("gaps", "draft", "align", "recover", "speakers", "build"):
+        if record_changed_at and r["stage"] in ("gaps", "draft", "align", "recover", "speakers", "names", "build"):
             if stage_ts and stage_ts < record_changed_at:
                 r["stale"] = True
         if r["stage"] == "align" and align_meta and cur_parts is not None and align_meta.get("parts_sha256") != cur_parts:
             r["stale"] = True
+        if r["stage"] == "names" and cur_parts is not None:
+            # the name check at the audio is tied to the draft it listened against (the same rule the gate uses)
+            nv = (read_json(files.items, {}) or {}).get("name_verify") or {}
+            if nv.get("parts_sha256") and nv["parts_sha256"] != cur_parts:
+                r["stale"] = True
         if r["stage"] == "build":
             if latest_manifest and cur_parts is not None and latest_manifest.get("parts_sha256") != cur_parts:
                 r["stale"] = True
@@ -175,6 +183,8 @@ def readiness(files, by):
         "draft": need(transcribed and confirmed, "Confirm the record start first." if transcribed else "Run Transcription first."),
         "align": need(has_parts and transcribed, "Create the first draft first." if transcribed else "Run Transcription first."),
         "recover": need(aligned, "Run alignment first."),
+        "names": need(aligned and has_parts and has_audio, "Run alignment first." if not aligned else
+                      "Create the first draft and attach the recording first."),
         "speakers": need(aligned and labeled, "Run alignment first." if not aligned else
                          "Label a few lines for each speaker first (in the workspace); the voice check learns voices from them."),
         "build": need(has_parts, "Create the first draft first."),
@@ -316,6 +326,20 @@ def plan_retry(stage, args, tail_text, job_id, attempt):
                     "note": "The PDF could not be made, so only the Word file (.docx) was produced. "
                             "No PDF exists for this version; do not send one."}
     return None
+
+
+def _name_check_pre(job_path, settings):
+    from . import name_verify
+    return name_verify.prepare(job_path, settings)
+
+
+def _name_check_post(job_path):
+    from . import name_verify
+    return name_verify.finish(job_path)
+
+
+_PRE = {"names": _name_check_pre}
+_POST = {"names": _name_check_post}
 
 
 def _log_tail_text(log, n=60):
@@ -466,8 +490,29 @@ class Runner:
         ih = input_hash(files)
         t0 = time.time()
         attempt, plan, retries = 1, None, []
+        skipped_pre = False
         while True:
-            cmd = [self.s.pipeline_python, self.s.crp, job_path] + args
+            if stage in WORKER_STAGES:
+                cmd = [self.s.pipeline_python, WORKER_STAGES[stage], job_path]
+                env["CRP_PIPELINE_DIR"] = self.s.pipeline_dir
+            else:
+                cmd = [self.s.pipeline_python, self.s.crp, job_path] + args
+            if attempt == 1 and stage in _PRE:
+                try:
+                    pre = _PRE[stage](job_path, self.s)
+                except Exception as ex:
+                    log_text = "could not prepare this step:\n" + traceback.format_exc()
+                    open(log, "w", encoding="utf-8").write(log_text)
+                    code, tail = 1, [str(ex)]
+                    break
+                if pre.get("skip"):                           # nothing to do: a finished step, with the reason
+                    open(log, "w", encoding="utf-8").write(pre.get("note", "") + "\n")
+                    append_jsonl(files.stages, {"run_id": run_id, "status": "running", "started_at": now_iso(),
+                                                "started_ts": t0, "input_sha256": ih,
+                                                "log": os.path.relpath(log, files.dir), "note": pre.get("note")})
+                    code, tail = 0, []
+                    skipped_pre = True
+                    break
             code, tail = self._exec(cmd, env, log, files, job_id, stage, run_id, prog, t0, ih, attempt, plan)
             if code == 0 or run_id in self._cancel:
                 break
@@ -482,6 +527,13 @@ class Runner:
                       reason=plan["reason"], note=plan["note"])
             self.publish({"type": "stage_retry", "job_id": job_id, "stage": stage, "run_id": run_id,
                           "note": plan["note"]})
+        if code == 0 and stage in _POST and not skipped_pre and run_id not in self._cancel:
+            try:
+                _POST[stage](job_path)
+            except Exception as ex:                          # an engine step that cannot finish is a failed step
+                with open(log, "a", encoding="utf-8") as lf:
+                    lf.write("\ncould not finish this step:\n" + traceback.format_exc())
+                code, tail = 1, [str(ex)]
         self.current, self.proc = None, None
         status = "cancelled" if run_id in self._cancel else ("done" if code == 0 else "failed")
         fin = {"run_id": run_id, "status": status, "finished_at": now_iso(), "exit": code,

@@ -14,6 +14,7 @@ import type {
   FrontMatterPreviewResponse,
   GainMode,
   GateResponse,
+  ChainStatus,
   HealthResponse,
   IndexResponse,
   IndexSpec,
@@ -431,6 +432,24 @@ export const api = {
 
   getGate(jobId: string): Promise<GateResponse> {
     return req(`/api/jobs/${encodeURIComponent(jobId)}/gate`);
+  },
+
+  getChain(jobId: string): Promise<ChainStatus> {
+    return req(`/api/jobs/${encodeURIComponent(jobId)}/chain`);
+  },
+
+  resumeChain(jobId: string, who = getReviewer()): Promise<{ resumed: boolean; stage?: string; status: ChainStatus }> {
+    return req(`/api/jobs/${encodeURIComponent(jobId)}/chain/resume`, {
+      method: 'POST',
+      body: JSON.stringify({ who }),
+    });
+  },
+
+  refreshChain(jobId: string, who = getReviewer()): Promise<{ queued: string[]; status: ChainStatus }> {
+    return req(`/api/jobs/${encodeURIComponent(jobId)}/chain/refresh`, {
+      method: 'POST',
+      body: JSON.stringify({ who }),
+    });
   },
 
   overrideGate(jobId: string, row: string, reason: string, who = getReviewer()): Promise<GateResponse> {

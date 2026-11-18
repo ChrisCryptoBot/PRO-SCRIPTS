@@ -39,3 +39,6 @@ _local/
 
 # TypeScript incremental build state
 *.tsbuildinfo
+
+# Course vocabulary compiled on this PC from the reporter's own course lists (never commit)
+engine/pro_scripts/data/curriculum_glossary.json
