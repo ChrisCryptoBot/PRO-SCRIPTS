@@ -227,6 +227,8 @@ What it showed (each is a lead for E-items, not yet acted on):
 
 Regression proof: the same run with one hearing deliberately made worse (one name misspelled, one speaker label removed, one 17-word turn deleted) exits 1 naming the four gated measures that got worse, and with `--no-log` leaves the log unchanged; `engine/tests/test_gold_harness.py` proves the same without models.
 
+Real-model check (same set, `--model tiny.en`, a smaller and weaker recognizer): **exit 1**, failing on word error rate (0.0563 -> 0.0634) and undetected omissions (0 -> 1: a 3+ word stretch of the crosstalk hearing missing, no flag). It is logged as not passed and did not become the bar. Not every measure got worse: this draft split turns differently, so the voice check found enough labeled speech to propose relabels (speaker accuracy after the check 0.22 -> 0.52), and its flags were all real (precision 0.0 -> 1.0, 11 flags). With only 3 short hearings, one changed turn moves these numbers a lot; they show the rule working, not how good either model is.
+
 ---
 
 ## 7. Hearing the audio
