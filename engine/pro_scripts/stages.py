@@ -17,7 +17,7 @@ import threading
 import time
 import traceback
 
-from . import audit, faults
+from . import audit, compute, faults
 from .parts import parts_hash
 from .store import JobFiles, append_jsonl, atomic_write_text, now_iso, read_json, read_jsonl, read_text
 
@@ -335,6 +335,7 @@ _SMALLER = {"large": "medium.en", "medium": "small.en", "small": "base.en"}
 _MEMORY = r"MemoryError|out of memory|Not enough memory|std::bad_alloc"
 _MODEL_LOAD = r"huggingface|Hugging Face|LocalEntryNotFoundError|Unable to open file|Error loading|could not load.*model"
 _PDF_FAILURE = r"soffice|LibreOffice|TimeoutExpired|timed out|convert-to|pdf"
+_CUDA = r"CUDA|cuBLAS|cuDNN|CUBLAS_STATUS|cudaError"
 _LOCKED = r"WinError 32|being used by another process|WinError 33|locked a portion of the file"
 LOCK_RETRY_S = 10.0      # how long to wait before the one retry after a locked file (tests make it short)
 
@@ -389,8 +390,13 @@ def trim_unfinished_window(job_id, tag="main"):
     return round(done_s / 60.0, 1)
 
 
-def plan_retry(stage, args, tail_text, job_id, attempt):
-    """What to do after a failed attempt: None (give up) or {"args", "reason", "kind", "note", ...}."""
+def plan_retry(stage, args, tail_text, job_id, attempt, device=None):
+    """What to do after a failed attempt: None (give up) or {"args", "reason", "kind", "note", "env"?, ...}."""
+    if device == "cuda" and attempt == 1 and re.search(_CUDA, tail_text, re.I):
+        # the graphics card failed part-way (out of its memory, driver error): the same step on the processor
+        return {"args": list(args), "reason": "gpu_failed", "kind": "retried",
+                "env": {"CRP_DEVICE": "cpu", "CRP_COMPUTE_TYPE": "int8"},
+                "note": "The graphics card could not finish this step, so it was run again on the processor."}
     if stage == "transcribe" and attempt == 1:
         reason = "out_of_memory" if re.search(_MEMORY, tail_text, re.I) else (
             "model_load" if re.search(_MODEL_LOAD, tail_text, re.I) else None)
@@ -465,6 +471,11 @@ def kill_tree(proc):
         proc.kill()
 
 
+def env_compute(env):
+    return {"device": env.get("CRP_DEVICE"), "compute_type": env.get("CRP_COMPUTE_TYPE"),
+            "cpu_threads": env.get("CRP_CPU_THREADS")}
+
+
 POLL_S = 1.0      # how often a running stage is checked (tests make it short)
 STALL_S = 3600.0  # a run whose log and progress have not changed for this long is stopped as stalled (M-5)
 
@@ -518,6 +529,17 @@ class Runner:
         self.q.put((job_path, stage, run_id, run_by, args, env or {}))
         return run_id
 
+    def compute(self):
+        """The recognizer's device for the next run (settings, then detection; detection is cached)."""
+        pref, threads = "auto", None
+        try:
+            from .workspace import get_workspace
+            w = get_workspace(self.s)
+            pref, threads = w.get("compute_device") or "auto", w.get("cpu_threads")
+        except Exception:
+            pass
+        return compute.choose(self.s.pipeline_python, pref, threads)
+
     def cancel(self, run_id):
         self._cancel.add(run_id)
         if self.current == run_id and self.proc and self.proc.poll() is None:
@@ -568,7 +590,7 @@ class Runner:
             rec = {"run_id": run_id, "status": "running", "pid": self.proc.pid}
             if attempt == 1:
                 rec.update({"started_at": now_iso(), "started_ts": t0, "input_sha256": ih,
-                            "log": os.path.relpath(log, files.dir)})
+                            "log": os.path.relpath(log, files.dir), "compute": env_compute(env)})
                 if stage == "transcribe":        # E-2: remember exactly which prompt this pass was given
                     sent = files.pipeline_job().get("asr_prompt") or ""
                     rec["asr_prompt_sha256"] = hashlib.sha256(sent.encode("utf-8")).hexdigest()
@@ -612,6 +634,7 @@ class Runner:
         os.makedirs(os.path.dirname(prog), exist_ok=True)
         os.makedirs(os.path.dirname(log), exist_ok=True)
         env = dict(os.environ, CRP_PROGRESS_FILE=prog, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        env.update(compute.env_for(self.compute()))      # E-4: graphics card when the recognizer can use one
         env.update(env_extra)
         ih = input_hash(files)
         t0 = time.time()
@@ -647,11 +670,13 @@ class Runner:
             code, tail = self._exec(cmd, env, log, files, job_id, stage, run_id, prog, t0, ih, attempt, plan)
             if code == 0 or run_id in self._cancel or run_id in self._stalled:
                 break
-            plan = plan_retry(stage, args, "\n".join(tail) + "\n" + _log_tail_text(log), job_id, attempt)
+            plan = plan_retry(stage, args, "\n".join(tail) + "\n" + _log_tail_text(log), job_id, attempt,
+                              device=env.get("CRP_DEVICE"))
             if not plan:
                 break
             retries.append(plan)
             args, attempt = plan["args"], attempt + 1
+            env.update(plan.get("env") or {})
             if plan.get("wait_s"):                            # wait, but a cancel during the wait still wins
                 end = time.time() + plan["wait_s"]
                 while time.time() < end and run_id not in self._cancel:

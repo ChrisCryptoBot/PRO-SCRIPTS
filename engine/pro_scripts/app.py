@@ -217,7 +217,17 @@ def need_who(who):
 def health():
     return {"engine": __version__, "location": "this PC", "hosted_models": False,
             "pipeline_python_ok": os.path.exists(S.pipeline_python), "crp_ok": os.path.exists(S.crp),
-            "running": _running_info(), "queued": RUNNER.q.qsize()}
+            "running": _running_info(), "queued": RUNNER.q.qsize(), "compute": _compute_info()}
+
+
+def _compute_info():
+    """E-4: where speech recognition runs, with the plain sentence for the screen.  Never fails the health check."""
+    try:
+        c = RUNNER.compute()
+        return {"device": c["device"], "compute_type": c["compute_type"], "cpu_threads": c["cpu_threads"],
+                "note": c["note"]}
+    except Exception:
+        return {"device": "cpu", "note": "Speech recognition runs on the processor."}
 
 
 @app.get("/api/local/device-fingerprint")

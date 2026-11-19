@@ -95,3 +95,20 @@ def test_a_hearing_without_a_snapshot_is_not_scored(tmp_path):
     os.remove(os.path.join(run, "sample.json"))
     assert gold_eval.main([gd, "--rescore", run, "--log", log]) == 2
     assert not os.path.exists(log)
+
+
+def test_a_hearing_not_yet_verified_by_a_person_is_skipped_unless_asked(tmp_path, capsys):
+    snap = _snapshot()
+    snap["gold"]["verified"] = False
+    gd, run, log = _setup(tmp_path, snap)
+    assert gold_eval.main([gd, "--rescore", run, "--log", log]) == 2
+    assert "skipping (not yet verified by a person): sample" in capsys.readouterr().out
+    assert gold_eval.main([gd, "--rescore", run, "--log", log, "--include-unverified", "--no-log"]) == 0
+
+
+def test_a_slice_with_no_case_call_is_not_scored_for_the_record_search(tmp_path):
+    snap = _snapshot()
+    snap["gold"]["no_case_call"] = True
+    snap["record"] = {"scored": False, "proposed": False, "verified": [0.0, None]}
+    s = gold_eval.score_snapshot(snap)
+    assert s["records_missed"] is None and s["wer"] == 0.0

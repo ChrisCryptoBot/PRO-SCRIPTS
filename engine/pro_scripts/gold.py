@@ -159,6 +159,9 @@ def speaker_map(machine_names, machine_labels, gold_speakers):
             continue
         k = "court" if code == "C" else _name_key((machine_names or {}).get(code) or (machine_labels or {}).get(code))
         out[code] = gold.get(k)
+    for code in ("Q", "A"):                  # examination turns are question/answer on both sides, not names
+        if code in (gold_speakers or {}):
+            out[code] = code
     return out
 
 

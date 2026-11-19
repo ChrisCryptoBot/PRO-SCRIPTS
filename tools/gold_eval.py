@@ -110,7 +110,7 @@ def _free_port():
 
 
 class Engine:
-    def __init__(self, settings, work, port=None):
+    def __init__(self, settings, work, port=None, device=None, cpu_threads=None):
         import httpx
         self.port = port or _free_port()
         self.api = "http://127.0.0.1:%d/api" % self.port
@@ -122,6 +122,10 @@ class Engine:
         env = dict(os.environ, PRO_SCRIPTS_SETTINGS=sp, PRO_SCRIPTS_PORT=str(self.port), PRO_SCRIPTS_SERVE_WEB="0",
                    PYTHONUNBUFFERED="1")
         env.pop("PRO_SCRIPTS_FAULT_MODE", None)
+        if device:                                        # E-4 benchmarks: force the processor or the card
+            env["PRO_SCRIPTS_COMPUTE_DEVICE"] = device
+        if cpu_threads:
+            env["PRO_SCRIPTS_CPU_THREADS"] = str(cpu_threads)
         self.log = open(os.path.join(work, "engine.log"), "w", encoding="utf-8")
         self.proc = subprocess.Popen([sys.executable, "-m", "pro_scripts.app"], cwd=ENGINE, env=env,
                                      stdout=self.log, stderr=subprocess.STDOUT)
@@ -188,13 +192,25 @@ def run_hearing(e, g, stamp, model, timeout):
     rec = next((i for i in e.call("GET", "/jobs/%s/items" % job)["items"] if i["kind"] == "record"), None)
     prop = (rec or {}).get("proposal") or {}
     want = g.get("record")
-    record = {"proposed": prop.get("start") is not None, "proposal": [prop.get("start"), prop.get("end")],
+    if g.get("no_case_call"):
+        # a slice cut from inside a hearing has no case call: the person confirms the whole clip (or the given
+        # window); the record search is not scored for it
+        if not want:                                       # the whole clip; an open end would read as unconfirmed
+            cut = g.get("cut") or {}
+            end = (cut.get("to_s") - cut.get("from_s")) if cut.get("to_s") is not None else None
+            if end is None:
+                end = e.call("GET", "/jobs/%s" % job).get("duration_s")
+            if not end:
+                raise RuntimeError("the clip's length is unknown, so its record window cannot be confirmed")
+            want = [0.0, round(float(end), 2)]
+        prop = {}
+    record = {"scored": not g.get("no_case_call"), "proposed": prop.get("start") is not None, "proposal": [prop.get("start"), prop.get("end")],
               "verified": want, "problem": ((rec or {}).get("evidence") or {}).get("problem"), "redrafted": False}
     if want and prop.get("start") is not None:
         record["start_error_s"] = round(abs(prop["start"] - want[0]), 2)
         if prop.get("end") is not None and want[1] is not None:
             record["end_error_s"] = round(abs(prop["end"] - want[1]), 2)
-    close = prop.get("start") is not None and (not want or (
+    close = (not g.get("no_case_call")) and prop.get("start") is not None and (not want or (
         record.get("start_error_s", 0) <= 3.0 and record.get("end_error_s", 0) <= 5.0))
     if close:
         e.call("POST", "/jobs/%s/items/%s/decide" % (job, rec["id"]), json={"who": WHO, "action": "accept"})
@@ -226,7 +242,8 @@ def run_hearing(e, g, stamp, model, timeout):
             "alignment": pages.get("alignment"),
             "items": e.call("GET", "/jobs/%s/items" % job)["items"],
             "speakers": {"names": (pj.get("speakers") or {}).get("names") or {}, "labels": pj.get("labels") or {}},
-            "runs": [{k: r.get(k) for k in ("stage", "status", "duration_s", "command", "run_by", "attention")}
+            "runs": [{k: r.get(k) for k in ("stage", "status", "duration_s", "command", "run_by", "attention",
+                                            "compute")}
                      for r in e.call("GET", "/jobs/%s/stages" % job)["runs"]],
             "metrics": e.call("GET", "/jobs/%s/metrics" % job),
             "gold": {k: v for k, v in g.items() if not k.startswith("_")}, "reference": g["_reference"]}
@@ -240,11 +257,18 @@ def score_snapshot(snap):
     s["hearing"] = snap["hearing"]
     s["speaker_map"] = smap
     s["record"] = rec = snap["record"]
+    if rec.get("scored") is False:                         # a slice with no case call: nothing to find
+        s["records_missed"] = None
+        return _finish_score(s, snap)
     # the record start counts as found only when the machine proposed it within 3 s (end within 5 s) of the verified
     # window; the harness confirms the verified window either way, so this is what catches a broken record search
     found = rec.get("proposed") and (not rec.get("verified") or (
         (rec.get("start_error_s") or 0) <= 3.0 and (rec.get("end_error_s") or 0) <= 5.0))
     s["records_missed"] = 0 if found else 1
+    return _finish_score(s, snap)
+
+
+def _finish_score(s, snap):
     s["chain_state"] = (snap.get("chain") or {}).get("state")
     s["alignment"] = snap.get("alignment")
     mach = (snap.get("metrics") or {}).get("machine") or {}
@@ -252,6 +276,16 @@ def score_snapshot(snap):
     s["audio_minutes"] = (snap.get("metrics") or {}).get("audio_minutes")
     s["review_minutes_per_audio_hour"] = None                  # needs a person (pilot), not measured here
     return s
+
+
+def _compute_used(snaps):
+    """Where the recognizer actually ran, from the transcription run of each snapshot."""
+    seen = {}
+    for sn in snaps:
+        for r in sn.get("runs") or []:
+            if r.get("stage") == "transcribe" and r.get("compute"):
+                seen[json.dumps(r["compute"], sort_keys=True)] = r["compute"]
+    return list(seen.values())
 
 
 # --------------------------------------------------------------------------- the log and the rule
@@ -287,6 +321,7 @@ def report(row, regs, base):
                   h["hearing"], h["wer"], h["missed_speech"], h["omissions"], h["omissions_flagged"], h["flags"],
                   h["flags_real"], h["name_accuracy"], h["name_accuracy_checked"], h["speaker_accuracy"],
                   h["speaker_accuracy_checked"],
+                  "not scored (slice, no case call)" if h["record"].get("scored") is False else
                   "proposed" if h["record"]["proposed"] else "NOT proposed (%s)" % h["record"].get("problem")))
     print("  (* = gated: section 6.3 release targets plus word error rate and record finding; tolerances %s)" % (
         "off (--strict)" if row.get("strict") else ", ".join("%s %s" % (k, t) for k, _b, t in gold.GATED if t)))
@@ -303,10 +338,23 @@ def main(argv=None):
     ap.add_argument("--timeout", type=float, default=7200, help="seconds per hearing")
     ap.add_argument("--port", type=int)
     ap.add_argument("--strict", action="store_true", help="no tolerance: any worse gated measure fails")
+    ap.add_argument("--device", choices=("auto", "cpu", "cuda"), help="where the recognizer runs (default: auto)")
+    ap.add_argument("--only", help="comma-separated hearing folder names to run (default: all)")
+    ap.add_argument("--cpu-threads", type=int, help="recognizer threads on the processor (default 4)")
+    ap.add_argument("--include-unverified", action="store_true",
+                    help="also run hearings whose gold.json says verified: false (for trying things out only)")
     o = ap.parse_args(argv)
     from pro_scripts.config import load_settings
     settings = load_settings()
     hs = hearings(o.gold_dir)
+    if o.only:
+        hs = [g for g in hs if g["_name"] in o.only.split(",")]
+    unverified = [g["_name"] for g in hs if g.get("verified") is False]
+    if unverified and not o.include_unverified:
+        # a reference a person has not finished checking would teach the wrong answer (an unchecked "(inaudible)"
+        # punishes the machine for hearing the words); it stays out until gold.json says "verified": true
+        print("skipping (not yet verified by a person): %s" % ", ".join(unverified))
+        hs = [g for g in hs if g.get("verified") is not False]
     if not hs:
         print("no hearings (folders with gold.json) in %s" % o.gold_dir)
         return 2
@@ -326,7 +374,7 @@ def main(argv=None):
         run_dir = os.path.join(os.path.dirname(os.path.abspath(log)), "gold_runs", stamp)
         os.makedirs(run_dir, exist_ok=True)
         print("isolated engine in %s; snapshots in %s" % (work, run_dir))
-        e = Engine(settings, work, o.port)
+        e = Engine(settings, work, o.port, o.device, o.cpu_threads)
         try:
             for g in hs:
                 t0 = time.time()
@@ -360,7 +408,8 @@ def main(argv=None):
     base = last_passing(log, sid)
     regs = gold.regressions(base["aggregate"], agg, strict=o.strict) if base else []
     row = {"run_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "set": sid,
-           "gold_dir_name": os.path.basename(os.path.abspath(o.gold_dir)), "versions": versions(settings, model),
+           "gold_dir_name": os.path.basename(os.path.abspath(o.gold_dir)), "versions": dict(
+               versions(settings, model), compute=_compute_used(snaps)),
            "rescored_from": os.path.basename(os.path.abspath(o.rescore)) if o.rescore else None,
            "run_dir": run_dir, "aggregate": agg, "hearings": per, "baseline_run_at": base and base["run_at"],
            "regressions": regs, "passed": not regs, "strict": bool(o.strict)}

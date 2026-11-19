@@ -28,6 +28,10 @@ DEFAULT_WORKSPACE = {
     "net_days": 30,
     # The proven first-pass model (PROCESS.md step 2).
     "default_whisper_model": "medium.en",
+    # E-4: where the recognizer runs ("auto" = an NVIDIA card with CUDA when there is one, else the processor) and how
+    # many processor threads it uses (4 = what every run used before E-4)
+    "compute_device": "auto",
+    "cpu_threads": 4,
     # E-1: a folder the engine watches for new recordings (off until a person turns it on)
     "watch_folder": "",
     "watch_enabled": False,
@@ -106,9 +110,15 @@ def update_workspace(settings, patch):
     if "ai_assist" in patch and isinstance(patch["ai_assist"], dict):
         cur["ai_assist"] = dict(cur["ai_assist"], **patch["ai_assist"])
     for k in ("default_rate_per_page", "human_finishing_rate", "rush_multiplier", "net_days", "default_whisper_model",
-              "watch_folder", "watch_enabled", "watch_move_processed"):
+              "watch_folder", "watch_enabled", "watch_move_processed", "compute_device", "cpu_threads"):
         if k in patch and patch[k] is not None:
             cur[k] = patch[k]
+    if cur.get("compute_device") not in ("auto", "cpu", "cuda"):
+        cur["compute_device"] = "auto"
+    try:
+        cur["cpu_threads"] = max(1, int(cur.get("cpu_threads") or 4))
+    except (TypeError, ValueError):
+        cur["cpu_threads"] = 4
     write_json(_p(settings, "workspace.json"), cur)
     return get_workspace(settings)
 
