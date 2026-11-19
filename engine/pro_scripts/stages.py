@@ -164,7 +164,8 @@ def readiness(files, by):
     audio = pj.get("audio")
     has_audio = bool(audio and os.path.exists(audio))
     asr = os.path.join(os.path.expanduser("~"), ".court-pipeline", "cache", pj["job_id"], "asr_main.jsonl")
-    transcribed = os.path.exists(asr)
+    # a half-finished first pass (the last run failed or stopped) is not a transcript (M-5)
+    transcribed = os.path.exists(asr) and not transcribe_failed(files)
     body = pj.get("body_minutes") or [0, 9999]
     confirmed = not (body[0] == 0 and body[1] >= 9999)
     pd = files.parts_dir()
@@ -257,7 +258,9 @@ def stage_outputs(files, stage):
             "recover": [(os.path.join(r, "recover_out.json"), "clips")],
             "align": [(os.path.join(w, "alignment.json"), None),
                       (os.path.join(w, "alignment.meta.json"), "parts_sha256")],
-            "speakers": [(os.path.join(r, "speaker_audit.json"), ("items", "thresholds", "prints", "self_test"))]
+            "speakers": [(os.path.join(r, "speaker_audit.json"), ("items", "thresholds", "prints", "self_test"))],
+            # the builder writes checks.json last, naming the .docx it made (that file is checked too)
+            "build": [(os.path.join(w, "checks.json"), ("docx", "total_pages", "blocking"))],
             }.get(stage, [])
 
 
@@ -290,7 +293,23 @@ def check_outputs(files, stage, t0):
         missing = [k for k in keys if not isinstance(data, dict) or k not in data]
         if missing:
             return "result file %s is missing %s" % (os.path.basename(path), ", ".join(missing))
+        if stage == "build":
+            docx = data.get("docx")
+            if not docx or not os.path.exists(docx):
+                return "the build named a Word file that does not exist"
+            if os.path.getmtime(docx) < t0 - 2:
+                return "the Word file was not written by this build (it is left from an earlier one)"
     return None
+
+
+def transcribe_failed(files):
+    """True when the newest transcription run did not finish.  Its first-pass file is kept (the next run resumes
+    from the checkpoint) but nothing may be drafted or searched from it until a run finishes."""
+    last = None
+    for r in runs(files):
+        if r.get("stage") == "transcribe":
+            last = r
+    return bool(last) and last.get("status") in ("failed", "interrupted", "cancelled")
 
 
 def quarantine_outputs(files, stage, t0):
@@ -431,6 +450,21 @@ def run_file(files, folder, run_id, ext):
     return old if (not os.path.exists(new) and os.path.exists(old)) else new
 
 
+def kill_tree(proc):
+    """Stop a stage and everything it started (ffmpeg, LibreOffice).  On Windows terminate() ends only the top
+    process and would leave a hung child running, so the whole tree is ended with taskkill."""
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if proc.poll() is None:
+        proc.kill()
+
+
 POLL_S = 1.0      # how often a running stage is checked (tests make it short)
 STALL_S = 3600.0  # a run whose log and progress have not changed for this long is stopped as stalled (M-5)
 
@@ -487,7 +521,7 @@ class Runner:
     def cancel(self, run_id):
         self._cancel.add(run_id)
         if self.current == run_id and self.proc and self.proc.poll() is None:
-            self.proc.terminate()
+            kill_tree(self.proc)
 
     # ---------------------------------------------------------------- worker
     def _loop(self):
@@ -558,11 +592,11 @@ class Runner:
                     sig = seen
                 if sig != seen:
                     seen, changed_at = sig, time.time()
-                elif time.time() - changed_at > STALL_S and self.proc.poll() is None:
+                elif time.time() - changed_at > STALL_S and run_id not in self._stalled:
                     self._stalled.add(run_id)                  # nothing written for too long: a hang, not slow work
                     lf.write("\n--- stopped: no output or progress for %d s ---\n" % STALL_S)
                     lf.flush()
-                    self.proc.terminate()
+                    kill_tree(self.proc)                       # the whole tree: a hung child must not live on
             code = self.proc.returncode
         tail = open(log, encoding="utf-8", errors="replace").read().splitlines()[-12:]
         return code, tail
@@ -592,7 +626,8 @@ class Runner:
             fault = faults.take(stage)                        # test mode only (M-5); None in normal use
             if fault:
                 outs = stage_outputs(files, stage)
-                cmd = faults.command(self.s.pipeline_python, fault, outs[0][0] if outs else None)
+                target = _asr_cache(job_id) if stage == "transcribe" else (outs[0][0] if outs else None)
+                cmd = faults.command(self.s.pipeline_python, fault, target)
             if attempt == 1 and stage in _PRE:
                 try:
                     pre = _PRE[stage](job_path, self.s)
@@ -617,8 +652,12 @@ class Runner:
                 break
             retries.append(plan)
             args, attempt = plan["args"], attempt + 1
-            if plan.get("wait_s"):
-                time.sleep(plan["wait_s"])
+            if plan.get("wait_s"):                            # wait, but a cancel during the wait still wins
+                end = time.time() + plan["wait_s"]
+                while time.time() < end and run_id not in self._cancel:
+                    time.sleep(min(0.2, plan["wait_s"]))
+                if run_id in self._cancel:
+                    break
             append_jsonl(files.stages, {"run_id": run_id, "retried": True, "attempts": attempt,
                                         "retry": {k: v for k, v in plan.items() if k != "args"}})
             audit.log(files, job_id, "stage_retry", reviewer=run_by, stage=stage, run_id=run_id, attempt=attempt,

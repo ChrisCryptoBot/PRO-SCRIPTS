@@ -195,6 +195,9 @@ def run_check(files, parts, job, gap_items, confirmed):
             status["reason"] = "There is no first-pass transcript for this recording to compare the draft against."
             return [], status
         items = undrafted_items(files, parts, job, gap_items, words=words)
+        ovl = overlap_items(files, job, words)                  # possible crosstalk (same first-pass words)
+        items += ovl
+        status["overlaps"] = len(ovl)
     except Exception:
         import traceback
         log = files.p("logs", "undrafted.log")           # the full detail goes to a log, the screen gets one sentence
@@ -234,5 +237,59 @@ def undrafted_items(files, parts, job, gap_items, words=None):
                          "source": "first-pass transcript",
                          "note": "Heard in the first-pass transcript but not in the draft."},
             "proposal": ({"op": "insert", "after": r["after"], "code": "U", "text": r["text"]} if r["after"] else None),
+        })
+    return out
+
+
+# --------------------------------------------------------------------------- possible crosstalk
+# When two people talk at once, a single-channel recognizer does NOT give overlapping word times: it writes one
+# stream and crowds the second voice's words into almost no time (seen on the synthetic crosstalk hearing: six words
+# all stamped at the same instant).  A run of several such crowded words is raised for a person to listen to.
+# Calibration (2026-11-18): on a 1.25-hour real hearing this finds about 4 runs an hour; on clean speech, none.
+SQUEEZE_MAX_S = 0.03       # a word this short is "crowded"
+SQUEEZE_MIN_WORDS = 3      # this many crowded words in a row is a run worth a listen
+
+
+def squeezed_runs(words, window=None, max_s=SQUEEZE_MAX_S, min_words=SQUEEZE_MIN_WORDS):
+    """[(t0, t1, text)] for runs of >= min_words consecutive first-pass words each <= max_s long."""
+    out, cur = [], []
+
+    def close():
+        if len(cur) >= min_words:
+            out.append((cur[0][0], cur[-1][1], " ".join(w[2] for w in cur)))
+    for w in words:
+        if window and not (window[0] <= w[0] <= window[1]):
+            close()
+            cur = []
+            continue
+        if w[1] - w[0] <= max_s:
+            cur.append(w)
+        else:
+            close()
+            cur = []
+    close()
+    return out
+
+
+def overlap_items(files, job, words):
+    """Review items (kind 'gap', subkind 'overlap') for possible crosstalk inside the confirmed record.  Nothing is
+    proposed: a person listens and writes what each speaker said (or keeps the line as it is)."""
+    from .store import read_json
+    body = job.get("body_minutes") or [0, 9999]
+    if _window_unset(body):
+        return []
+    al = read_json(os.path.join(files.work_dir(), "alignment.json"), []) or []
+    out = []
+    for t0, t1, text in squeezed_runs(words, (body[0] * 60.0, body[1] * 60.0)):
+        line = next((u for u in al if u.get("start") is not None and u["start"] - 0.5 <= t0 <= u["end"] + 0.5), None)
+        out.append({
+            "kind": "gap", "subkind": "overlap", "key": "ovl|%.1f" % t0,
+            "clip": [round(max(0.0, t0 - 3.0), 2), round(t1 + 3.0, 2)],
+            "line_id": line["id"] if line else None, "line_raw": None, "found": text,
+            "summary": "Possible crosstalk: listen (words crowded together at %d:%02d)" % (int(t0) // 60, int(t0) % 60),
+            "evidence": {"source": "first-pass transcript", "crowded_words": text,
+                         "note": "The recognizer crowded several words into almost no time, which happens when two "
+                                 "people talk at once. Listen, and write what each person said."},
+            "proposal": None,
         })
     return out

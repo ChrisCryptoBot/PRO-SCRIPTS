@@ -30,12 +30,12 @@ def test_defect2_overrides_enabled_and_disabled_exports_and_summary(sample_job, 
     m["pdf"] = os.path.relpath(pdf_path, files.dir)
     write_json(m_path, m)
 
-    # 1. Add one pending inaudible item (flagged row)
+    # 1. Add one pending speaker item (flagged advisory row)
     data = items_mod.load(files)
     data["items"].append({
-        "id": "INA-901",
-        "kind": "inaudible",
-        "key": "ina|1|0",
+        "id": "SPK-901",
+        "kind": "speaker",
+        "key": "spk|1|0",
         "status": "pending",
         "proposal": None,
     })
@@ -45,8 +45,8 @@ def test_defect2_overrides_enabled_and_disabled_exports_and_summary(sample_job, 
     jobs.override_gate(
         enabled_settings,
         sample_job,
-        "inaudible",
-        "Confirmed inaudible with audio; cannot be recovered.",
+        "speakers",
+        "Listened at the audio; the labels are right.",
         "Riley",
     )
 

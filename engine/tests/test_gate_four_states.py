@@ -17,7 +17,7 @@ import pytest
 from pro_scripts import audit, items as items_mod, jobs
 from pro_scripts.config import Settings, load_settings
 from pro_scripts.parts import parts_hash
-from pro_scripts.store import JobFiles, append_jsonl, now_iso, write_json
+from pro_scripts.store import JobFiles, append_jsonl, now_iso, read_json, write_json
 
 _DEF_SETTINGS = load_settings()
 
@@ -210,7 +210,9 @@ def test_undrafted_four_states(sample_job):
 
 
 # --------------------------------------------------------------------------- Speaker check
-def test_speaker_check_unreliable_voice_prints_fail(sample_job):
+def test_speaker_check_unreliable_voice_prints_are_flagged_not_passed(sample_job):
+    """M-12: a clean run that could not build reliable voice prints is FLAGGED (never passed; a reporter who knows
+    the voices may attest to them when overrides are on).  Missing results stay FAILED."""
     files = JobFiles(sample_job)
     spk_out = os.path.join(files.review_dir(), "speaker_audit.json")
     write_json(spk_out, {"items": [], "thresholds": {}, "prints": {}, "self_test": {}})
@@ -221,15 +223,22 @@ def test_speaker_check_unreliable_voice_prints_fail(sample_job):
     data["speaker_meta"] = {"no_prints": True, "prints": {}, "self_test": {"total": 0, "ok": 0}}
     items_mod.save(files, data)
     r = next(x for x in jobs.gate(sample_job, settings=_DEF_SETTINGS)["rows"] if x["id"] == "speakers")
-    assert r["state"] == "failed"
+    assert r["state"] == "flagged" and not r["clear"]
     assert "too little labeled speech" in r["detail"]
 
     # Low self-test accuracy (< 90%)
     data["speaker_meta"] = {"no_prints": False, "prints": {"C": "vec"}, "self_test": {"total": 10, "ok": 8}}
     items_mod.save(files, data)
     r = next(x for x in jobs.gate(sample_job, settings=_DEF_SETTINGS)["rows"] if x["id"] == "speakers")
-    assert r["state"] == "failed"
+    assert r["state"] == "flagged" and not r["clear"]
     assert "self-test 80%" in r["detail"]
+
+
+    # results missing: a failed check, not a flag
+    data.pop("speaker_meta")
+    items_mod.save(files, data)
+    r = next(x for x in jobs.gate(sample_job, settings=_DEF_SETTINGS)["rows"] if x["id"] == "speakers")
+    assert r["state"] == "failed" and not r["overridable"]
 
 
 def test_speaker_check_four_states(sample_job):
@@ -393,10 +402,10 @@ def test_delivery_succeeds_when_gate_is_cleared(sample_job, tmp_path):
 
 def test_delivery_past_override_records_overrides_in_manifest_and_audit(sample_job, tmp_path):
     files, settings = _setup_cleared_job(sample_job, tmp_path)
-    # Flag inaudible row with 1 item
+    # Flag the speakers row (advisory) with 1 item
     data = items_mod.load(files)
     data["items"].append({
-        "id": "INA-202", "kind": "inaudible", "key": "ina|overridden|0", "status": "pending",
+        "id": "SPK-202", "kind": "speaker", "key": "spk|overridden|0", "status": "pending",
         "proposal": None
     })
     items_mod.save(files, data)
@@ -406,23 +415,23 @@ def test_delivery_past_override_records_overrides_in_manifest_and_audit(sample_j
         jobs.deliver(settings, sample_job, 1, "Riley")
 
     # Apply override
-    jobs.override_gate(settings, sample_job, "inaudible", "Re-listened at audio; truly inaudible.", "Riley")
+    jobs.override_gate(settings, sample_job, "speakers", "Listened: the labels are right.", "Riley")
 
     # Delivery now succeeds
     res = jobs.deliver(settings, sample_job, 1, "Riley")
     assert len(res["overrides"]) == 1
-    assert res["overrides"][0]["row"] == "inaudible"
-    assert "truly inaudible" in res["overrides"][0]["reason"]
+    assert res["overrides"][0]["row"] == "speakers"
+    assert "labels are right" in res["overrides"][0]["reason"]
 
     # Manifest contains override record
     m = jobs.versions(files)[-1]
     assert len(m["delivered"]) == 1
     assert "overrides" in m["delivered"][0]
-    assert m["delivered"][0]["overrides"][0]["row"] == "inaudible"
+    assert m["delivered"][0]["overrides"][0]["row"] == "speakers"
 
     # Audit log contains override record
     deliv_entry = next(e for e in audit.entries(files) if e.get("action") == "delivered")
-    assert deliv_entry["after"]["overrides"][0]["row"] == "inaudible"
+    assert deliv_entry["after"]["overrides"][0]["row"] == "speakers"
 
 
 # --------------------------------------------------------------------------- Overrides
@@ -449,46 +458,55 @@ def test_override_policy_enforcement(sample_job):
         jobs.override_gate(enabled_settings, sample_job, "record", "Valid length reason here", "Riley")
     assert "record start can't be overridden" in str(exc.value)
 
-    # 4. Build checks cannot be overridden
+    # 4. Build checks that did not run cannot be overridden
     with pytest.raises(jobs.Conflict) as exc:
         jobs.override_gate(enabled_settings, sample_job, "checks", "Valid length reason here", "Riley")
-    assert "can't be overridden" in str(exc.value)
+    assert "overridden" in str(exc.value)
+
+    # 4b. Hard rows can NEVER be overridden (M-12): every (inaudible), skipped speech, heard-but-not-drafted, current build
+    for hard in ("inaudible", "gaps", "undrafted", "current"):
+        with pytest.raises(jobs.Conflict) as exc:
+            jobs.override_gate(enabled_settings, sample_job, hard, "Valid length reason here", "Riley")
+        assert "can never be overridden" in str(exc.value)
 
     # 5. Failed items cannot be overridden (only flagged or stale)
     with pytest.raises(jobs.Conflict) as exc:
-        jobs.override_gate(enabled_settings, sample_job, "inaudible", "Valid length reason here", "Riley")
+        jobs.override_gate(enabled_settings, sample_job, "speakers", "Valid length reason here", "Riley")
     assert "Only an item that is flagged or out of date can be overridden" in str(exc.value)
 
     # 6. Flagged item CAN be overridden
-    _set_stage(files, "recover", "done")
-    write_json(os.path.join(files.review_dir(), "recover_out.json"), {"clips": []})
+    _set_stage(files, "speakers", "done")
+    write_json(os.path.join(files.review_dir(), "speaker_audit.json"), {"items": []})
+    data = items_mod.load(files)
+    data["speaker_meta"] = {"no_prints": False, "prints": {"C": "vec"}, "self_test": {"total": 10, "ok": 10}}
+    items_mod.save(files, data)
     data = items_mod.load(files)
     data["items"].append({
-        "id": "INA-099", "kind": "inaudible", "key": "ina|flagged|0", "status": "pending",
+        "id": "SPK-099", "kind": "speaker", "key": "spk|flagged|0", "status": "pending",
         "proposal": None
     })
     items_mod.save(files, data)
 
     # Gate shows flagged
     g = jobs.gate(sample_job, settings=enabled_settings)
-    r = next(x for x in g["rows"] if x["id"] == "inaudible")
+    r = next(x for x in g["rows"] if x["id"] == "speakers")
     assert r["state"] == "flagged" and not r["clear"]
 
     # Now override it
-    g_after = jobs.override_gate(enabled_settings, sample_job, "inaudible", "Reviewed with audio; truly inaudible.", "Riley")
-    r_after = next(x for x in g_after["rows"] if x["id"] == "inaudible")
+    g_after = jobs.override_gate(enabled_settings, sample_job, "speakers", "Listened: the labels are right.", "Riley")
+    r_after = next(x for x in g_after["rows"] if x["id"] == "speakers")
     assert r_after["state"] == "flagged"     # preserves honest state
     assert r_after["clear"] is True          # but clear for delivery
     assert r_after["ok"] is False
     assert r_after["overridden"]["by"] == "Riley"
-    assert "truly inaudible" in r_after["overridden"]["reason"]
+    assert "labels are right" in r_after["overridden"]["reason"]
 
     # 7. Draft edit invalidates the override (parts sha changed)
     part1 = os.path.join(files.parts_dir(), "part01.txt")
     with open(part1, "a", encoding="utf-8") as f:
         f.write("\nC: A new line was spoken here.\n")
     g_void = jobs.gate(sample_job, settings=enabled_settings)
-    r_void = next(x for x in g_void["rows"] if x["id"] == "inaudible")
+    r_void = next(x for x in g_void["rows"] if x["id"] == "speakers")
     assert r_void["overridden"] is None
     assert r_void["clear"] is False
 
@@ -500,31 +518,34 @@ def test_override_invalidated_when_pending_items_change(sample_job):
     files = JobFiles(sample_job)
     settings = dataclasses.replace(load_settings(), allow_gate_overrides=True)
 
-    _set_stage(files, "recover", "done")
-    write_json(os.path.join(files.review_dir(), "recover_out.json"), {"clips": []})
+    _set_stage(files, "speakers", "done")
+    write_json(os.path.join(files.review_dir(), "speaker_audit.json"), {"items": []})
+    data = items_mod.load(files)
+    data["speaker_meta"] = {"no_prints": False, "prints": {"C": "vec"}, "self_test": {"total": 10, "ok": 10}}
+    items_mod.save(files, data)
     data = items_mod.load(files)
     data["items"].append({
-        "id": "INA-301", "kind": "inaudible", "key": "ina|item1|0", "status": "pending",
+        "id": "SPK-301", "kind": "speaker", "key": "spk|item1|0", "status": "pending",
         "proposal": None
     })
     items_mod.save(files, data)
 
     # Override row
-    jobs.override_gate(settings, sample_job, "inaudible", "Overriding single finding", "Riley")
+    jobs.override_gate(settings, sample_job, "speakers", "Overriding single finding", "Riley")
     g = jobs.gate(sample_job, settings=settings)
-    assert next(x for x in g["rows"] if x["id"] == "inaudible")["clear"] is True
+    assert next(x for x in g["rows"] if x["id"] == "speakers")["clear"] is True
 
     # Re-running recover adds a second finding without changing the draft
     data = items_mod.load(files)
     data["items"].append({
-        "id": "INA-302", "kind": "inaudible", "key": "ina|item2|0", "status": "pending",
+        "id": "SPK-302", "kind": "speaker", "key": "spk|item2|0", "status": "pending",
         "proposal": None
     })
     items_mod.save(files, data)
 
     # Gate must now be blocked: old override does not cover new findings!
     g_new = jobs.gate(sample_job, settings=settings)
-    r = next(x for x in g_new["rows"] if x["id"] == "inaudible")
+    r = next(x for x in g_new["rows"] if x["id"] == "speakers")
     assert r["clear"] is False
     assert r["overridden"] is None
 
@@ -537,23 +558,26 @@ def test_turning_off_overrides_immediately_revokes_them(sample_job):
     enabled = dataclasses.replace(load_settings(), allow_gate_overrides=True)
     disabled = dataclasses.replace(load_settings(), allow_gate_overrides=False)
 
-    _set_stage(files, "recover", "done")
-    write_json(os.path.join(files.review_dir(), "recover_out.json"), {"clips": []})
+    _set_stage(files, "speakers", "done")
+    write_json(os.path.join(files.review_dir(), "speaker_audit.json"), {"items": []})
+    data = items_mod.load(files)
+    data["speaker_meta"] = {"no_prints": False, "prints": {"C": "vec"}, "self_test": {"total": 10, "ok": 10}}
+    items_mod.save(files, data)
     data = items_mod.load(files)
     data["items"].append({
-        "id": "INA-401", "kind": "inaudible", "key": "ina|item1|0", "status": "pending",
+        "id": "SPK-401", "kind": "speaker", "key": "spk|item1|0", "status": "pending",
         "proposal": None
     })
     items_mod.save(files, data)
 
     # Override with settings enabled
-    jobs.override_gate(enabled, sample_job, "inaudible", "Valid length override reason.", "Riley")
+    jobs.override_gate(enabled, sample_job, "speakers", "Valid length override reason.", "Riley")
     g_en = jobs.gate(sample_job, settings=enabled)
-    assert next(x for x in g_en["rows"] if x["id"] == "inaudible")["clear"] is True
+    assert next(x for x in g_en["rows"] if x["id"] == "speakers")["clear"] is True
 
     # Evaluate gate with overrides disabled -> immediately revoked!
     g_dis = jobs.gate(sample_job, settings=disabled)
-    r_dis = next(x for x in g_dis["rows"] if x["id"] == "inaudible")
+    r_dis = next(x for x in g_dis["rows"] if x["id"] == "speakers")
     assert r_dis["clear"] is False
     assert r_dis["overridden"] is None
 
@@ -564,3 +588,102 @@ def test_gate_requires_settings(sample_job):
         jobs.gate(sample_job)
     with pytest.raises(TypeError):
         jobs.gate(sample_job, None)
+
+
+def _manifest(files):
+    p = os.path.join(files.deliverables, "v1", "manifest.json")
+    return p, read_json(p)
+
+
+def test_blocking_format_problems_are_hard_but_a_pdf_only_mismatch_is_advisory(sample_job, tmp_path):
+    """M-12: a Word file with blocking format problems is never delivered past; a PDF whose page count is off (the
+    Word file is fine) may be, with a typed reason, when overrides are on."""
+    files, settings = _setup_cleared_job(sample_job, tmp_path)
+    p, m = _manifest(files)
+    m["blocking"] = 2
+    write_json(p, m)
+    row = next(r for r in jobs.gate(sample_job, settings=settings)["rows"] if r["id"] == "checks")
+    assert row["state"] == "flagged" and row["hard"] and not row["overridable"]
+    with pytest.raises(jobs.Conflict) as exc:
+        jobs.override_gate(settings, sample_job, "checks", "Valid length reason here", "Riley")
+    assert "Blocking format problems can't be overridden" in str(exc.value)
+
+    m["blocking"], m["pdf_pages_ok"] = 0, False
+    write_json(p, m)
+    row = next(r for r in jobs.gate(sample_job, settings=settings)["rows"] if r["id"] == "checks")
+    assert row["detail"] == jobs.PDF_ONLY_DETAIL and row["overridable"] and not row["hard"]
+    g = jobs.override_gate(settings, sample_job, "checks", "Sending the Word file; PDF to follow.", "Riley")
+    assert next(r for r in g["rows"] if r["id"] == "checks")["clear"] and g["ready"]
+
+
+def test_every_hard_row_is_marked_and_never_overridable_whatever_its_state(sample_job, tmp_path):
+    files, settings = _setup_cleared_job(sample_job, tmp_path)
+    data = items_mod.load(files)
+    data["items"] += [{"id": "INA-777", "kind": "inaudible", "key": "ina|h|0", "status": "pending", "proposal": None},
+                      {"id": "GAP-777", "kind": "gap", "key": "gap|h", "status": "pending", "proposal": None},
+                      {"id": "GAP-778", "kind": "gap", "subkind": "overlap", "key": "ovl|1.0", "status": "pending",
+                       "proposal": None}]
+    items_mod.save(files, data)
+    rows = {r["id"]: r for r in jobs.gate(sample_job, settings=settings)["rows"]}
+    for rid in ("inaudible", "gaps", "undrafted"):
+        assert rows[rid]["state"] == "flagged" and rows[rid]["hard"] and not rows[rid]["overridable"], rid
+    assert rows["undrafted"]["pending"] == 1                    # possible crosstalk counts in that row
+    for rid in ("record", "inaudible", "gaps", "undrafted", "current"):
+        with pytest.raises(jobs.Conflict):
+            jobs.override_gate(settings, sample_job, rid, "Valid length reason here", "Riley")
+
+
+def test_an_override_used_at_delivery_is_written_into_the_review_notes(sample_job, tmp_path):
+    files, settings = _setup_cleared_job(sample_job, tmp_path)
+    _set_stage(files, "speakers", "done")
+    data = items_mod.load(files)
+    data["items"].append({"id": "SPK-555", "kind": "speaker", "key": "spk|n|0", "status": "pending", "proposal": None})
+    items_mod.save(files, data)
+    jobs.override_gate(settings, sample_job, "speakers", "Listened: the labels are right.", "Riley")
+    res = jobs.deliver(settings, sample_job, 1, "Riley")
+    notes = [f for f in res["files"] if f.startswith("REVIEW_NOTES_")]
+    assert notes
+    text = open(os.path.join(res["to"], notes[0]), encoding="utf-8").read()
+    assert "DELIVERED PAST (OVERRIDES)" in text and "Listened: the labels are right." in text and "Riley" in text
+
+
+def test_weak_voice_prints_can_be_attested_and_print_in_review_notes_but_an_unrun_check_cannot(sample_job, tmp_path):
+    files, settings = _setup_cleared_job(sample_job, tmp_path)
+    data = items_mod.load(files)
+    data["speaker_meta"] = {"no_prints": True, "prints": {}, "self_test": {"total": 0, "ok": 0}}
+    items_mod.save(files, data)
+    row = next(r for r in jobs.gate(sample_job, settings=settings)["rows"] if r["id"] == "speakers")
+    assert row["state"] == "flagged" and row["overridable"] and not row["hard"]
+    jobs.override_gate(settings, sample_job, "speakers", "I was in court; the Judge is Judge Hollis.", "Riley")
+    res = jobs.deliver(settings, sample_job, 1, "Riley")
+    notes = next(f for f in res["files"] if f.startswith("REVIEW_NOTES_"))
+    assert "Judge Hollis" in open(os.path.join(res["to"], notes), encoding="utf-8").read()
+
+
+def test_a_speaker_check_that_never_ran_cannot_be_overridden(sample_job):
+    import dataclasses
+    settings = dataclasses.replace(load_settings(), allow_gate_overrides=True)
+    with pytest.raises(jobs.Conflict) as exc:
+        jobs.override_gate(settings, sample_job, "speakers", "I recognise every voice here.", "Riley")
+    assert "did not run or failed" in str(exc.value)
+
+
+def test_names_can_be_overridden_when_stale_but_not_when_flagged(sample_job, tmp_path):
+    files, settings = _setup_cleared_job(sample_job, tmp_path)
+    data = items_mod.load(files)
+    data["items"].append({"id": "NAM-001", "kind": "name", "key": "nam|1", "status": "pending", "proposal": None})
+    items_mod.save(files, data)
+    row = next(r for r in jobs.gate(sample_job, settings=settings)["rows"] if r["id"] == "names")
+    assert row["state"] == "flagged" and not row["overridable"]
+    with pytest.raises(jobs.Conflict) as exc:
+        jobs.override_gate(settings, sample_job, "names", "All names were checked by hand.", "Riley")
+    assert "decided one by one" in str(exc.value)
+
+    data = items_mod.load(files)
+    data["items"][-1]["status"] = "accepted"
+    data["name_check"]["parts_sha256"] = "an-older-draft"          # a small edit since the name check
+    items_mod.save(files, data)
+    row = next(r for r in jobs.gate(sample_job, settings=settings)["rows"] if r["id"] == "names")
+    assert row["state"] == "stale" and row["overridable"]
+    g = jobs.override_gate(settings, sample_job, "names", "Only a comma changed since the name check.", "Riley")
+    assert next(r for r in g["rows"] if r["id"] == "names")["clear"]

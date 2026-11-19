@@ -287,7 +287,29 @@ _FAILED_STATUSES = {"failed", "interrupted", "cancelled", "skipped", "timed_out"
 # switched overrides on, see Settings.allow_gate_overrides).  The record start is never overridable: standard 1 is a
 # decision a person makes at the audio.  The two build rows are not overridable either: delivering an older or
 # broken build is not a judgment call about the transcript.
-OVERRIDABLE_ROWS = ("inaudible", "gaps", "undrafted", "speakers", "names")
+# M-12 (owner's decision 2026-11-18): HARD rows can never be overridden, whatever the settings say: the record start,
+# every (inaudible), skipped speech, heard-but-not-drafted speech and possible crosstalk, blocking format problems,
+# and a build that is not from the current draft.  ADVISORY rows may be delivered past with a typed reason, only
+# when overrides are switched on (`allow_gate_overrides`, off by default): the speaker check, the name check, and a
+# format check whose ONLY problem is the PDF page count (the Word file is right).  Speakers: also when the voice
+# prints could not be built (a reporter who knows the voices attests to them).  Names: only when STALE.
+HARD_ROWS = ("record", "inaudible", "gaps", "undrafted", "current")
+OVERRIDABLE_ROWS = ("speakers", "names", "checks")
+PDF_ONLY_DETAIL = "PDF page count mismatch"
+
+
+def row_overridable(rid, state, detail):
+    if rid in HARD_ROWS or rid not in OVERRIDABLE_ROWS or state not in ("flagged", "stale"):
+        return False
+    if rid == "checks":                               # only the PDF-only problem; blocking format problems are hard
+        return state == "flagged" and detail == PDF_ONLY_DETAIL
+    if rid == "names":
+        # a name check made stale by a small edit may be delivered past; open name findings are decided one by one
+        # in the Workspace (section 6.3: a person confirms every name), never waved through in bulk
+        return state == "stale"
+    return True
+# gap items found by comparing the first pass with the draft: heard-but-not-drafted, and possible crosstalk
+FIRST_PASS_GAPS = ("undrafted", "overlap")
 OVERRIDE_MIN_REASON = 10
 MIN_SELF_TEST = 0.90          # PROCESS.md step 8: voice prints are trusted only when the self-test exceeds 90%
 
@@ -322,15 +344,17 @@ def _eval_stage_gate(by_stage, stage_key, pending_count, run_label, pending_suff
 
 
 def _voice_print_problem(meta):
-    """Why the speaker check cannot be trusted, or None.  `meta` is the speaker_audit summary kept with the items."""
+    """(state, why) when the speaker check cannot be trusted, or None.  `meta` is the speaker_audit summary.
+    Missing results are a FAILED check (never overridable).  A clean run that could not build reliable voice prints
+    is FLAGGED: a reporter who knows the voices may deliver past it with a typed attestation (M-12, advisory)."""
     if meta is None:
-        return "speaker check finished but its results are missing - re-run required"
+        return "failed", "speaker check finished but its results are missing - re-run required"
     st = meta.get("self_test") or {}
     total, ok = int(st.get("total") or 0), int(st.get("ok") or 0)
     if meta.get("no_prints") or total == 0 or not meta.get("prints"):
-        return "not voice-checked - too little labeled speech to make a voice print"
+        return "flagged", "not voice-checked - too little labeled speech to make a voice print"
     if ok / total <= MIN_SELF_TEST:
-        return "not voice-checked - the voice prints are not reliable (self-test %d%%, needs over %d%%)" % (
+        return "flagged", "not voice-checked - the voice prints are not reliable (self-test %d%%, needs over %d%%)" % (
             round(100.0 * ok / total), round(100 * MIN_SELF_TEST))
     return None
 
@@ -392,9 +416,9 @@ def _row_pending_hash(data, rid):
     if rid == "inaudible":
         ids = [it["id"] for it in items if it.get("kind") == "inaudible" and it.get("status") == "pending"]
     elif rid == "gaps":
-        ids = [it["id"] for it in items if it.get("kind") == "gap" and it.get("subkind") != "undrafted" and it.get("status") == "pending"]
+        ids = [it["id"] for it in items if it.get("kind") == "gap" and it.get("subkind") not in FIRST_PASS_GAPS and it.get("status") == "pending"]
     elif rid == "undrafted":
-        ids = [it["id"] for it in items if it.get("kind") == "gap" and it.get("subkind") == "undrafted" and it.get("status") == "pending"]
+        ids = [it["id"] for it in items if it.get("kind") == "gap" and it.get("subkind") in FIRST_PASS_GAPS and it.get("status") == "pending"]
     elif rid == "speakers":
         ids = [it["id"] for it in items if it.get("kind") == "speaker" and it.get("status") == "pending"]
     elif rid == "names":
@@ -405,7 +429,7 @@ def _row_pending_hash(data, rid):
     return hashlib.sha256(",".join(ids).encode()).hexdigest()[:16]
 
 
-def _valid_overrides(entries, rows_state, cur_parts, data=None, settings=None):
+def _valid_overrides(entries, rows_state, cur_parts, data=None, settings=None, details=None):
     """The latest logged override per row that still applies.
     Must have:
       1. allow_gate_overrides enabled in settings (turning off overrides immediately revokes all of them);
@@ -423,7 +447,7 @@ def _valid_overrides(entries, rows_state, cur_parts, data=None, settings=None):
         expected_pend_hash = e.get("pending_hash")
         cur_pend_hash = _row_pending_hash(data, rid) if data else None
         pend_ok = (expected_pend_hash is None) or (expected_pend_hash == cur_pend_hash)
-        if (rid in OVERRIDABLE_ROWS
+        if (row_overridable(rid, rows_state.get(rid), (details or {}).get(rid, e.get("detail")))
             and rows_state.get(rid) == e.get("state")
             and e.get("parts_sha256") == cur_parts
             and pend_ok):
@@ -451,7 +475,7 @@ def gate(job_path, settings, files=None, data=None, st=None, vs=None):
     by_stage = {r["stage"]: r for r in st}
     pend = lambda k: sum(1 for it in data["items"] if it["kind"] == k and it["status"] == "pending")
     pend_und = sum(1 for it in data["items"] if it["kind"] == "gap" and it["status"] == "pending"
-                   and it.get("subkind") == "undrafted")
+                   and it.get("subkind") in FIRST_PASS_GAPS)
     pend_gap = pend("gap") - pend_und
     pj = files.pipeline_job()
     rec = read_json(files.record, dict(RECORD_DEFAULTS))
@@ -508,9 +532,9 @@ def gate(job_path, settings, files=None, data=None, st=None, vs=None):
         spk_res = _eval_stage_gate(by_stage, "speakers", pend("speaker"), "speaker check", "flags pending", "voice-checked",
                                    files, "speaker_audit.json")
         if spk_res[0] in ("passed", "flagged"):
-            why = _voice_print_problem(data.get("speaker_meta"))
-            if why:
-                spk_res = ("failed", why, 0)
+            prob = _voice_print_problem(data.get("speaker_meta"))
+            if prob:
+                spk_res = (prob[0], prob[1], max(1, spk_res[2]) if prob[0] == "flagged" else 0)
     und_res = _eval_undrafted(data, text_only_gate, body, cur_parts, pend_und)
 
     # 6. Names verified
@@ -546,7 +570,7 @@ def gate(job_path, settings, files=None, data=None, st=None, vs=None):
         elif blocking > 0:
             chk_res = ("flagged", "%d blocking" % blocking, blocking)
         elif latest.get("pdf_pages_ok") is False:
-            chk_res = ("flagged", "PDF page count mismatch", 1)
+            chk_res = ("flagged", PDF_ONLY_DETAIL, 1)
         else:
             chk_res = ("passed", "0 blocking" + (" - Word file only, no PDF was made" if latest.get("degraded") else ""), 0)
         cur_res = ("passed", "v%d" % latest["version"], 0)
@@ -562,7 +586,8 @@ def gate(job_path, settings, files=None, data=None, st=None, vs=None):
         ("current", "Built from the current version", cur_res[0], cur_res[1], cur_res[2], "build"),
     ]
     states = {rid: state for rid, _l, state, *_ in rows}
-    overrides = _valid_overrides(entries, states, cur_parts, data, settings)
+    details = {rid: detail for rid, _l, _s, detail, *_ in rows}
+    overrides = _valid_overrides(entries, states, cur_parts, data, settings, details)
     out = [
         {
             "id": rid,
@@ -574,7 +599,8 @@ def gate(job_path, settings, files=None, data=None, st=None, vs=None):
             "pending": int(pending_n),
             "stage": stage_name,
             "overridden": overrides.get(rid),
-            "overridable": rid in OVERRIDABLE_ROWS and state in ("flagged", "stale"),
+            "overridable": row_overridable(rid, state, detail),
+            "hard": rid in HARD_ROWS or (rid == "checks" and detail != PDF_ONLY_DETAIL),
         }
         for rid, label, state, detail, pending_n, stage_name in rows
     ]
@@ -617,10 +643,18 @@ def override_gate(settings, job_path, row_id, reason, who):
         raise Conflict("Type the reason for the override (at least %d characters)." % OVERRIDE_MIN_REASON)
     if row_id == "record":
         raise Conflict("The record start can't be overridden; a person has to confirm it at the audio.")
+    if row_id in HARD_ROWS:
+        raise Conflict("That checklist item can never be overridden for a certified transcript; review or fix it "
+                       "(an uncertified copy can still be exported as a draft).")
     if row_id not in OVERRIDABLE_ROWS:
         raise Conflict("That checklist item can't be overridden; fix it and rebuild.")
     g = gate(job_path, files=files, settings=settings)
     row = next((r for r in g["rows"] if r["id"] == row_id), None)
+    if row_id == "checks" and row["detail"] != PDF_ONLY_DETAIL and row["state"] in ("flagged", "stale"):
+        raise Conflict("Blocking format problems can't be overridden; fix them and rebuild.")
+    if row_id == "names" and row["state"] == "flagged":
+        raise Conflict("Open name findings are decided one by one in the Workspace (a person confirms every name); "
+                       "only an out-of-date name check can be overridden.")
     if row["state"] not in ("flagged", "stale"):
         raise Conflict("Only an item that is flagged or out of date can be overridden; this one %s, so fix it instead." % (
             "is fine already" if row["state"] == "passed" else "did not run or failed"))
@@ -814,14 +848,22 @@ def deliver(settings, job_path, version, who, to=None):
         if m.get(k):
             shutil.copy2(os.path.join(files.dir, m[k]), dest)
             sent.append(os.path.basename(m[k]))
-    notes = os.path.join(files.ps, "review_notes.txt")
-    if os.path.exists(notes):
-        stamp = _dt.date.today().strftime("%b_%d_%Y").upper()
-        shutil.copy2(notes, os.path.join(dest, "REVIEW_NOTES_%s.txt" % stamp))
-        sent.append("REVIEW_NOTES_%s.txt" % stamp)
     used = [{"row": r["id"], "label": r["label"], "state": r["overridden"]["state"], "detail": r["detail"],
              "by": r["overridden"]["by"], "reason": r["overridden"]["reason"], "at": r["overridden"]["at"]}
             for r in g["rows"] if r["overridden"]]
+    notes = os.path.join(files.ps, "review_notes.txt")
+    if os.path.exists(notes) or used:
+        stamp = _dt.date.today().strftime("%b_%d_%Y").upper()
+        out_notes = os.path.join(dest, "REVIEW_NOTES_%s.txt" % stamp)
+        text = open(notes, encoding="utf-8-sig").read() if os.path.exists(notes) else ""
+        if used:                                     # the reporter sees every item delivered past, and why
+            nl = "\n"
+            text = text.rstrip(nl) + (nl * 2 if text.strip() else "") + "CHECKLIST ITEMS DELIVERED PAST (OVERRIDES)" + nl
+            for u in used:
+                text += "- %s (%s): %s. Reason given by %s on %s: %s%s" % (
+                    u["label"], u["state"], u["detail"], u["by"], (u["at"] or "")[:10], u["reason"], nl)
+        atomic_write_text(out_notes, text)
+        sent.append(os.path.basename(out_notes))
     entry = {"at": now_iso(), "by": who, "to": to or dest, "files": sent}
     if m.get("degraded"):                    # the delivery record carries the warning too
         entry["warnings"] = [m["degraded"]["note"]]

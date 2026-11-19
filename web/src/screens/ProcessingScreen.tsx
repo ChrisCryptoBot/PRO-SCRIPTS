@@ -460,7 +460,8 @@ export const ProcessingScreen: React.FC<ProcessingScreenProps> = ({
                   setBusy('upload');
                   try {
                     setErr(null);
-                    await api.uploadAudio(activeId, file);
+                    // "Replace" is a person's explicit swap; the engine refuses a second recording otherwise (M-7)
+                    await api.uploadAudio(activeId, file, undefined, Boolean(activeJob.audio_exists));
                     await after(`Uploaded ${file.name}.`);
                   } catch (er) {
                     setErr(er instanceof ApiError ? er.message : String(er));

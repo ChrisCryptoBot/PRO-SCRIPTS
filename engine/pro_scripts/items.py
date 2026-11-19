@@ -278,7 +278,11 @@ CALL_GAP_S = 20.0
 # Only clear case-call wording counts: "the State calls its first witness" and a later mention of the cause number
 # are not calls of a case.
 _CALL_PHRASE = re.compile(r"\bnext\s+(?:matter|case)\b|\bthis\s+matter\b|\bcall(?:s|ed|ing)?\s+(?:the\s+)?case\b|"
-                          r"\bcalling\s+(?:cause|number|the\s+matter)\b", re.I)
+                          r"\bcalling\s+(?:cause|number|the\s+matter)\b|"
+                          r"\bcourt(?:\s+will)?\s+call(?:s|ing)?\s+(?:cause|case|number|the\s+(?:case|matter))\b|"
+                          r"\bon\s+the\s+record\s+(?:in|on)\s+(?:cause|case|number|the\s+matter)\b|"
+                          r"\bnow(?:\s+(?:call|calling|take\s+up|taking up))\s+(?:cause|case|number|the\s+(?:case|matter))\b|"
+                          r"\b(?:we're|we\s+are)\s+here\s+(?:on|in)\s+(?:cause|case|number)\b", re.I)
 _CASE_ID = re.compile(r"\d{3,}|\bversus\b|\bvs?\.(?=\s)", re.I)
 
 
@@ -298,11 +302,12 @@ def _calls(starts):
     for g in groups:
         best = max(g, key=lambda x: (x["score"], -x["time"]))
         ours = any(m.get("cause_match") or m.get("name_match") for m in g)
+        cause = any(m.get("cause_match") for m in g)
         phrased = any(_CALL_PHRASE.search(m.get("text") or "") for m in g)
         other = (not ours) and any(_CALL_PHRASE.search(m.get("text") or "") and _CASE_ID.search(m.get("text") or "")
                                    for m in g)
         calls.append({"time": best["time"], "start": best.get("start_at", best["time"]), "text": best.get("text_at")
-                      or best.get("text"), "score": best["score"], "ours": ours, "phrased": phrased,
+                      or best.get("text"), "score": best["score"], "ours": ours, "cause": cause, "phrased": phrased,
                       "other_case": other})
     return calls
 
@@ -334,6 +339,14 @@ def record_structure(c):
         out.update(problem="called_twice", choices=[_choice(k) for k in ours_called],
                    notice="This case is called more than once (at %s). Listen to each and choose where the record "
                           "starts." % " and ".join(_mmss(k["start"]) for k in ours_called))
+        return out
+    by_cause = [k for k in ours if k["cause"]]
+    if not ours_called and len(by_cause) >= 2:
+        # the cause number is heard more than once and none of it in wording we recognise as a call: never guess
+        out.update(problem="called_twice", choices=[_choice(k) for k in by_cause],
+                   notice="This case's cause number is heard more than once (at %s) and none of them is clearly the "
+                          "case call. Listen to each and choose where the record starts." % " and ".join(
+                              _mmss(k["start"]) for k in by_cause))
         return out
     if not ours and len(phrased) >= 2:
         out.update(problem="ambiguous", choices=[_choice(k) for k in phrased],

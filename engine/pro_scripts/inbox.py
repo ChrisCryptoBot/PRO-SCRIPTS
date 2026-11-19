@@ -60,8 +60,9 @@ def part_of(name):
 
 
 def held_part(path):
-    """A plain sentence when `path` is part of a recording split into several files, else None.  Part 1 on its own
-    (no other parts beside it, no "of N") is treated as a whole recording."""
+    """A plain sentence when `path` is part of a recording split into several files, else None.  A file named as a
+    part is held even when it is alone ("Part 1" downloaded a minute before "Part 2" must not start as a whole
+    hearing); a person joins the parts, or renames a file that really is the whole recording."""
     me = part_of(path)
     if not me:
         return None
@@ -77,13 +78,11 @@ def held_part(path):
                 others.append(e.name)
     except OSError:
         pass
-    if not others and not total and n == 1:
-        return None
     name = os.path.basename(path)
     with_ = (" (with %s)" % ", ".join(sorted(others)[:4])) if others else ""
-    return ("%s looks like part %d%s of one hearing recorded in several files%s, so no job was made. One job holds "
-            "one recording: join the parts in order into one file and drop that in." % (
-                name, n, (" of %d" % total) if total else "", with_))
+    return ("%s looks like part %d%s of a hearing split into several files%s, so no job was made. Join the parts in "
+            "order into one file and drop that in; if it is the whole recording, rename it without the part number."
+            % (name, n, (" of %d" % total) if total else "", with_))
 
 
 # --------------------------------------------------------------------------- reading the file name

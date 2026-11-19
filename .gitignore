@@ -42,3 +42,6 @@ _local/
 
 # Course vocabulary compiled on this PC from the reporter's own course lists (never commit)
 engine/pro_scripts/data/curriculum_glossary.json
+
+# Personal launcher with this PC's own paths (never in the public repo)
+start_all_dev.ps1

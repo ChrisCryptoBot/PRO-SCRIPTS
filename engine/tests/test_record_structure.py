@@ -169,13 +169,19 @@ def test_numbered_parts_of_one_hearing_are_held_not_made_into_two_jobs(rig):  # 
     held = [e for e in rig.watcher.status()["recent"] if e["status"] == "held"]
     assert sorted(e["file"] for e in held) == ["Stone_motion_part1.wav", "Stone_motion_part2.wav"]
     for e in held:
-        assert "join the parts in order into one file" in e["message"]
+        assert "Join the parts in order into one file" in e["message"]
         assert_plain(e["message"].replace(".wav", " recording"))
     assert sorted(os.listdir(rig.dir)) == ["Stone_motion_part1.wav", "Stone_motion_part2.wav"]   # untouched
 
 
-def test_a_lone_part_one_is_a_whole_recording(rig):  # noqa: F811
+def test_a_lone_part_one_is_held_too(rig):  # noqa: F811
+    """Part 1 downloaded a minute before Part 2 must not start as a whole hearing; a person joins or renames it."""
     make_wav(str(rig.dir / "Stone_motion_part1.wav"))
+    assert rig.scan(times=3) == 0 and rig.started == []
+    held = [e for e in rig.watcher.status()["recent"] if e["status"] == "held"]
+    assert [e["file"] for e in held] == ["Stone_motion_part1.wav"]
+    assert "rename it without the part number" in held[0]["message"]
+    os.rename(rig.dir / "Stone_motion_part1.wav", rig.dir / "Stone_motion.wav")     # it was the whole recording
     assert rig.scan(times=3) == 1
 
 

@@ -99,8 +99,12 @@ def _main(kind, result):
     if kind == "disk_full":
         if result != "-":
             os.makedirs(os.path.dirname(result), exist_ok=True)
-            with open(result, "w", encoding="utf-8") as f:
-                f.write('{"candidates": [{"kind": "start", "time": 12.')          # cut off mid-write
+            if result.endswith(".jsonl"):                     # the first-pass file is appended to, line by line
+                with open(result, "a", encoding="utf-8") as f:
+                    f.write('{"t": 1.0, "e": 2.0, "c": 0, "step": 240, "text": "This next mat')
+            else:
+                with open(result, "w", encoding="utf-8") as f:
+                    f.write('{"candidates": [{"kind": "start", "time": 12.')      # cut off mid-write
         err("OSError: [Errno 28] No space left on device\n")
         sys.exit(1)
     if kind == "malformed_output":

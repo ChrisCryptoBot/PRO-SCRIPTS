@@ -30,9 +30,14 @@ _LINE = re.compile(r"^([A-Za-z0-9+]+):\s?(.*)$")
 
 # the release-target metrics of section 6.3 (plus word error rate, so a speed change cannot quietly cost accuracy,
 # section 7A) and which way is better.  A run that moves any of them the wrong way fails the change (6.4).
-GATED = (("undetected_omissions", "lower"), ("omission_flag_recall", "higher"), ("flag_precision", "higher"),
-         ("inaudible_false_negatives", "lower"), ("speaker_accuracy_checked", "higher"),
-         ("name_accuracy_checked", "higher"), ("wer", "lower"))
+# Each has a tolerance: how much worse it may get before the change fails.  Zero for what must never slip (an
+# omission nobody flagged, a wrong word written over true silence, a missed record start, a name); a little for rates
+# that move by one word or one turn on a small set when the hardware or batching changes (E-4).  --strict sets all
+# tolerances to zero.
+GATED = (("undetected_omissions", "lower", 0), ("records_missed", "lower", 0),
+         ("inaudible_false_negatives", "lower", 0), ("name_accuracy_checked", "higher", 0),
+         ("omission_flag_recall", "higher", 0), ("flag_precision", "higher", 0.02),
+         ("speaker_accuracy_checked", "higher", 0.01), ("wer", "lower", 0.005))
 
 
 # --------------------------------------------------------------------------- words
@@ -173,10 +178,14 @@ def _overlap(a, b, tol):
 
 # Which flag can catch which problem.  A flag is "real" only when it points at the kind of problem it is about:
 #   gap (the sweep, heard-but-not-drafted)  -> missing speech near it (time overlap, or anchored on the line before)
+#   gap / overlap (possible crosstalk)       -> any problem on its line or overlapping it in time
 #   speaker                                  -> a wrong speaker on its line
 #   inaudible, name                          -> wrong or missing words on its line
 def _catches(it, prob, span, tol):
     kind = it.get("kind")
+    if kind == "gap" and it.get("subkind") == "overlap":
+        # possible crosstalk: real when there is missing speech, wrong words or a wrong speaker where it points
+        return it.get("line_id") in prob["line_ids"] or _overlap(span, prob["span"], tol)
     if prob["kind"] == "omission":
         return kind == "gap" and (it.get("line_id") in prob["line_ids"] or _overlap(span, prob["span"], tol))
     if prob["kind"] == "speaker":
@@ -350,6 +359,7 @@ def apply_checks(lines, items):
     (used for the 'after check' / 'after verification' measures; nothing is written anywhere)."""
     out = [dict(ln) for ln in lines]
     by_id = {ln["id"]: ln for ln in out}
+    edits = {}
     for it in items or ():
         ln = by_id.get(it.get("line_id"))
         prop = it.get("proposal") or {}
@@ -358,7 +368,24 @@ def apply_checks(lines, items):
         if it.get("kind") == "speaker" and prop.get("code"):
             ln["code"] = prop["code"]
         elif it.get("kind") == "name" and prop.get("text"):
-            ln["text"] = prop["text"]
+            # each name proposal is the whole line with ONE name changed: keep only the changed stretch, so two
+            # fixes on one line both apply instead of the second replacing the first
+            old, new = ln["text"], prop["text"]
+            a = 0
+            while a < min(len(old), len(new)) and old[a] == new[a]:
+                a += 1
+            b = 0
+            while b < min(len(old), len(new)) - a and old[len(old) - 1 - b] == new[len(new) - 1 - b]:
+                b += 1
+            edits.setdefault(ln["id"], []).append((a, len(old) - b, new[a:len(new) - b]))
+    for lid, es in edits.items():
+        text, last = by_id[lid]["text"], None
+        for a, e, rep_ in sorted(es, reverse=True):          # right to left keeps the earlier offsets valid
+            if last is not None and e > last:
+                continue                                      # overlapping proposals: keep the first one applied
+            text = text[:a] + rep_ + text[e:]
+            last = a
+        by_id[lid]["text"] = text
     return out
 
 
@@ -377,7 +404,8 @@ _SUMS = ("ref_words", "substitutions", "deletions", "insertions", "missed_words"
          "ref_inaudibles", "inaudible_false_positives", "inaudible_false_negatives", "inaudible_proposed",
          "inaudible_recovered", "name_words", "name_words_correct", "name_words_correct_checked", "turns_scored",
          "turns_correct", "turns_correct_checked", "turns_identified", "turns_identified_correct", "flags",
-         "flags_real", "problems", "problems_flagged", "omissions", "omissions_flagged", "undetected_omissions")
+         "flags_real", "problems", "problems_flagged", "omissions", "omissions_flagged", "undetected_omissions",
+         "records_missed")
 
 
 def aggregate(per_hearing):
@@ -404,15 +432,16 @@ def aggregate(per_hearing):
     return t
 
 
-def regressions(before, after, gated=GATED):
-    """[{metric, before, after}] for every gated measure that got worse.  A measure missing on either side (nothing to
-    measure) is not compared."""
+def regressions(before, after, gated=GATED, strict=False):
+    """[{metric, before, after, tolerance}] for every gated measure that got worse by more than its tolerance.  A
+    measure missing on either side (nothing to measure) is not compared."""
     out = []
-    for name, better in gated:
+    for name, better, tol in gated:
         a, b = (before or {}).get(name), (after or {}).get(name)
         if a is None or b is None:
             continue
-        worse = b > a + 1e-9 if better == "lower" else b < a - 1e-9
+        t = 0 if strict else tol
+        worse = b > a + t + 1e-9 if better == "lower" else b < a - t - 1e-9
         if worse:
-            out.append({"metric": name, "before": a, "after": b, "better": better})
+            out.append({"metric": name, "before": a, "after": b, "better": better, "tolerance": t})
     return out

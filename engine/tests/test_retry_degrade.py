@@ -41,6 +41,14 @@ if stage == "transcribe":          # a real pass always leaves the recognizer ou
     d = os.path.join(os.path.expanduser("~"), ".court-pipeline", "cache", jid)
     os.makedirs(d, exist_ok=True)
     open(os.path.join(d, "asr_main.jsonl"), "a").close()
+if stage == "build":               # a real build always leaves the Word file and work/checks.json naming it (M-5)
+    jd = os.path.dirname(os.path.abspath(argv[0]))
+    docx = os.environ.get("CRP_OUT_DOCX") or os.path.join(jd, "out", "fake.docx")
+    os.makedirs(os.path.dirname(docx), exist_ok=True)
+    open(docx, "wb").write(b"PK fake docx")
+    os.makedirs(os.path.join(jd, "work"), exist_ok=True)
+    json.dump({"docx": docx, "total_pages": 7, "pdf": None, "blocking": 0, "items": []},
+              open(os.path.join(jd, "work", "checks.json"), "w"))
 print("DONE", stage)
 '''
 

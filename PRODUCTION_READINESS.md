@@ -229,6 +229,11 @@ Regression proof: the same run with one hearing deliberately made worse (one nam
 
 Real-model check (same set, `--model tiny.en`, a smaller and weaker recognizer): **exit 1**, failing on word error rate (0.0563 -> 0.0634) and undetected omissions (0 -> 1: a 3+ word stretch of the crosstalk hearing missing, no flag). It is logged as not passed and did not become the bar. Not every measure got worse: this draft split turns differently, so the voice check found enough labeled speech to propose relabels (speaker accuracy after the check 0.22 -> 0.52), and its flags were all real (precision 0.0 -> 1.0, 11 flags). With only 3 short hearings, one changed turn moves these numbers a lot; they show the rule working, not how good either model is.
 
+**Review fixes, 2026-11-18 (after the run above).** A review of the Phase 6 diff led to these changes (each tested; QA log "Phase 6 review fixes"):
+- **Possible crosstalk is now flagged.** Checked first against the data: a single-channel recognizer never gives overlapping word times (0 overlapping words on the crosstalk clip, at word level), so an "overlapping timestamps" rule would never fire. What it does is crowd the second voice's words into almost no time (six words all stamped at 38.72 s). A run of 3+ words each 0.03 s or shorter inside the record becomes a review item "Possible crosstalk: listen" (kind gap, subkind overlap, nothing proposed), counted in the heard-but-not-drafted row (a hard block). About 4 an hour on the one real 1.25-hour first pass on this PC (not yet checked by ear).
+- Gold harness: the record search is gated (`records_missed`; a change that stops the machine finding the record start fails even though the harness then confirms the verified window); two name proposals on one line both apply; per-measure tolerances (0 for undetected omissions, missed record starts, inaudible false negatives, names and omission recall; 0.02 flag precision; 0.01 speaker accuracy; 0.005 word error rate), `--strict` for none.
+- Re-run on the synthetic set (medium.en): **PASS**. The crosstalk hearing now raises 1 flag, on the garbled line, and it counts as real: flag precision 0.0 -> 0.5, flag recall 0.0 -> 0.11. Everything else unchanged (word error rate 0.056, speaker accuracy 0.22, names 1.0, 3 of 3 record starts found).
+
 ---
 
 ## 7. Hearing the audio
@@ -370,7 +375,7 @@ Goal: each row has a fixture (a fictional input that triggers it) and an automat
 |---|---|---|
 | Silent start | Case call still found; record unconfirmed until a person confirms | NOT BUILT (needs real audio through the real recognizer; the "no case call" path below covers a recording where nothing is found) |
 | Recording stops mid-hearing | Flag a truncated recording; no certificate language implying completeness | NOT BUILT |
-| Multiple files for one hearing | Joined in order with seams recorded, or refused with a clear message | DONE (refused, M-7): the New Job box refuses several dropped files instead of keeping the first; a second upload to a job that has a recording is refused unless the person chooses Replace; the watch folder holds files named as numbered parts ("Part 2", "2 of 3") with a plain note instead of making one job per part. Joining is NOT built |
+| Multiple files for one hearing | Joined in order with seams recorded, or refused with a clear message | DONE (refused, M-7): the New Job box refuses several dropped files instead of keeping the first; a second upload to a job that has a recording is refused unless the person chooses Replace; the watch folder holds files named as numbered parts ("Part 2", "2 of 3", and a lone "Part 1") with a plain note instead of making one job per part. Joining is NOT built |
 | Very long file (4h+) | Memory-safe; progress shown; estimated time shown up front | NOT BUILT (M-6, E-11) |
 | Mono / stereo / sample-rate mismatch | Normalized; no crash | NOT BUILT |
 | Clipping, heavy hum | Decoded or flagged, never silently dropped | NOT BUILT |
@@ -381,7 +386,7 @@ Goal: each row has a fixture (a fictional input that triggers it) and an automat
 ### B. Speech
 | Case | Expected behavior | Status |
 |---|---|---|
-| Two people at once | Kept word for word where decodable; otherwise an inaudible item | MEASURED, not asserted: synthetic gold hearing `crosstalk` (M-8); see section 6 and the QA log |
+| Two people at once | Kept word for word where decodable; otherwise an inaudible item | PARTIAL (2026-11-18): flagged for a person ("Possible crosstalk: listen") when the recognizer crowds 3+ words into almost no time; caught on the synthetic `crosstalk` hearing. Not yet checked by ear on real hearings; nothing is transcribed for the second voice |
 | Whisper or aside | Raised by the sweep or the heard-but-not-drafted check | MEASURED: synthetic gold hearing `aside` |
 | Foreign-language phrase | Flagged for a person; never translated silently | NOT BUILT |
 | Spelled-out name | Joined into the hyphenated form | DONE; also MEASURED: synthetic gold hearing `spelled` |
@@ -526,7 +531,7 @@ Status: **NOT STARTED.**
 | **M-9** | Version stamping, dependency pinning, and the hash binding of audio, transcript and model versions to each delivery | Reproducibility and an evidence trail | NOT STARTED |
 | **M-10** | Backup outside OneDrive plus a tested restore | A single sync problem should not lose a job | NOT STARTED |
 | **M-11** | Supported-scope table shown in the app; non-verified types labeled "preview" | Honest claims | NOT STARTED |
-| **M-12** | Override policy decided and implemented | Needed before the gate can be trusted | **PARTIAL** — Implemented behind `allow_gate_overrides` flag (default `false`). Three design problems resolved in Phase 1.5b: (1) overrides now bind to a hash of pending item IDs so new findings void the override; (2) disabling the flag revokes all existing overrides immediately; (3) `who` now defaults to `getReviewer()` so the UI cannot omit it. **Owner decision required:** keep the override feature or remove it before release. |
+| **M-12** | Override policy decided and implemented | Needed before the gate can be trusted | DONE (owner's decision 2026-11-18): overrides stay OFF by default (`allow_gate_overrides`). **Never overridable**, whatever the setting: record start, every (inaudible), skipped speech, heard-but-not-drafted speech and possible crosstalk, blocking format problems, a build not made from the current draft, and any check that did not run or failed. **Advisory** (typed reason of 10+ characters, only when switched on): the speaker check when flagged, including a clean run whose voice prints could not be built (a reporter who knows the voices attests to them); the name check only when STALE (open name findings are decided one by one; 6.3 says a person confirms every name); a PDF whose page count is off while the Word file is clean. A Word-only build stays a non-blocking warning. Every override used is printed into the delivered REVIEW_NOTES and kept on the delivery record and audit log; overrides are void when the draft or the row's findings change |
 | **M-13** | Legal and certification decisions (section 12) | Required before client use | OPEN |
 | **S-1** | Evaluate larger-model re-decode and denoising against the gold set | Targets the real problem (inaudibles, missed speech) | NOT STARTED |
 | **S-2** | Evaluate overlapping-speech separation and a diarization model | Crosstalk, speaker accuracy | NOT STARTED |

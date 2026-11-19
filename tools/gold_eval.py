@@ -239,7 +239,12 @@ def score_snapshot(snap):
     s = gold.score_hearing(snap["reference"], snap["lines"], snap["items"], g.get("expected_names") or [], smap)
     s["hearing"] = snap["hearing"]
     s["speaker_map"] = smap
-    s["record"] = snap["record"]
+    s["record"] = rec = snap["record"]
+    # the record start counts as found only when the machine proposed it within 3 s (end within 5 s) of the verified
+    # window; the harness confirms the verified window either way, so this is what catches a broken record search
+    found = rec.get("proposed") and (not rec.get("verified") or (
+        (rec.get("start_error_s") or 0) <= 3.0 and (rec.get("end_error_s") or 0) <= 5.0))
+    s["records_missed"] = 0 if found else 1
     s["chain_state"] = (snap.get("chain") or {}).get("state")
     s["alignment"] = snap.get("alignment")
     mach = (snap.get("metrics") or {}).get("machine") or {}
@@ -267,11 +272,11 @@ def report(row, regs, base):
         row["set"], a["hearings"], row["versions"].get("commit"), " (uncommitted changes)" if row["versions"].get(
             "dirty") else "", row["versions"].get("transcribe_model")))
     print("  %-34s %10s %10s" % ("measure", "this run", "baseline"))
-    keys = ["wer", "missed_speech", "undetected_omissions", "omission_flag_recall", "flag_precision", "flag_recall",
+    keys = ["wer", "missed_speech", "records_missed", "undetected_omissions", "omission_flag_recall", "flag_precision", "flag_recall",
             "inaudible_false_positives", "inaudible_false_negatives", "inaudible_recovery_rate", "name_accuracy",
             "name_accuracy_checked", "speaker_accuracy", "speaker_accuracy_checked", "speaker_accuracy_identified",
             "real_time_factor"]
-    gated = {k for k, _ in gold.GATED}
+    gated = {k for k, _b, _t in gold.GATED}
     for k in keys:
         b = (base or {}).get("aggregate", {}).get(k) if base else None
         print("  %-34s %10s %10s%s" % (k + (" *" if k in gated else ""), a.get(k), "-" if base is None else b,
@@ -283,7 +288,8 @@ def report(row, regs, base):
                   h["flags_real"], h["name_accuracy"], h["name_accuracy_checked"], h["speaker_accuracy"],
                   h["speaker_accuracy_checked"],
                   "proposed" if h["record"]["proposed"] else "NOT proposed (%s)" % h["record"].get("problem")))
-    print("  (* = gated: section 6.3 release targets plus word error rate)")
+    print("  (* = gated: section 6.3 release targets plus word error rate and record finding; tolerances %s)" % (
+        "off (--strict)" if row.get("strict") else ", ".join("%s %s" % (k, t) for k, _b, t in gold.GATED if t)))
 
 
 def main(argv=None):
@@ -296,6 +302,7 @@ def main(argv=None):
     ap.add_argument("--rescore", help="score the snapshots in this run folder again instead of running the chain")
     ap.add_argument("--timeout", type=float, default=7200, help="seconds per hearing")
     ap.add_argument("--port", type=int)
+    ap.add_argument("--strict", action="store_true", help="no tolerance: any worse gated measure fails")
     o = ap.parse_args(argv)
     from pro_scripts.config import load_settings
     settings = load_settings()
@@ -351,12 +358,12 @@ def main(argv=None):
         return 2
     agg = gold.aggregate(per)
     base = last_passing(log, sid)
-    regs = gold.regressions(base["aggregate"], agg) if base else []
+    regs = gold.regressions(base["aggregate"], agg, strict=o.strict) if base else []
     row = {"run_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "set": sid,
            "gold_dir_name": os.path.basename(os.path.abspath(o.gold_dir)), "versions": versions(settings, model),
            "rescored_from": os.path.basename(os.path.abspath(o.rescore)) if o.rescore else None,
            "run_dir": run_dir, "aggregate": agg, "hearings": per, "baseline_run_at": base and base["run_at"],
-           "regressions": regs, "passed": not regs}
+           "regressions": regs, "passed": not regs, "strict": bool(o.strict)}
     report(row, regs, base)
     if not o.no_log:
         os.makedirs(os.path.dirname(os.path.abspath(log)), exist_ok=True)
