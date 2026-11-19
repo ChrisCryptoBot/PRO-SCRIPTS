@@ -35,8 +35,13 @@ OUT = "names_out.json"
 SUMMARY = "names_verify.json"
 MIN_AGREE = 2                    # PROCESS.md standard 3: a spelling counts only when at least two decodes agree
 PAD_S = 1.0
-MAX_WINDOW_S = 16.0              # a long line is cut to a window around the name
-MAX_MERGED_S = 60.0
+WORD_PAD_S = 2.5                 # E-4: a mention found in the first pass's word times is re-listened at +-2.5 s
+MAX_WINDOW_S = 7.0               # otherwise a line longer than this is cut to a window around the name's position
+MAX_MERGED_S = 20.0              # neighbouring windows merge up to this length (one quiet mention never drags in a minute)
+# A clip that is not settled at normal gain on the tight window is re-listened exactly as before E-4 (all four decodes
+# over the earlier, wider window), so every doubt and proposal rests on the same evidence as it always did.
+WIDE_WINDOW_S = 16.0
+WIDE_MERGED_S = 60.0
 MAX_CLIPS = 400
 SKIP_CODES = {"X", "B", "N", "S", "SW", "WIT", "EO", "EA", "DEO", "DEA", "MARK"}
 _TITLE = r"(?:Mr|Mrs|Ms|Miss|Dr|Judge|Hon)"
@@ -107,9 +112,32 @@ def _forms(entry):
     return forms
 
 
-def find_occurrences(parts, entries, alignment, body_min):
+def word_window(words, start, end, found, preferred, pad=WORD_PAD_S, slack=2.0):
+    """(t0, t1) around the first-pass words for this mention inside the line's time span, or None.  The name is looked
+    for as written in the draft, as expected, and, failing both, as the closest-sounding word (the first pass may have
+    misspelled it, which is why it is being checked)."""
+    import difflib
+    inside = [w for w in words if start - slack <= w[0] <= end + slack]
+    if not inside:
+        return None
+    toks = [tokens(w[2]) for w in inside]
+    flat = [(" ".join(t), w) for t, w in zip(toks, inside)]
+    for target in (tokens(found), tokens(preferred)):
+        n = len(target)
+        for i in range(len(flat) - n + 1):
+            if [f[0] for f in flat[i:i + n]] == target:
+                return flat[i][1][0] - pad, flat[i + n - 1][1][1] + pad
+    key = (tokens(found) or tokens(preferred) or [""])[-1]
+    best = max(flat, key=lambda f: difflib.SequenceMatcher(None, f[0], key).ratio(), default=None)
+    if best and difflib.SequenceMatcher(None, best[0], key).ratio() >= 0.75:
+        return best[1][0] - pad, best[1][1] + pad
+    return None
+
+
+def find_occurrences(parts, entries, alignment, body_min, words=None):
     """-> (occurrences, skipped).  An occurrence is a name (or variant, or titled surname) in a spoken line that is
-    tied to the audio and inside the confirmed record.  `skipped` counts those that could not be placed."""
+    tied to the audio and inside the confirmed record.  `skipped` counts those that could not be placed.
+    `words`: first-pass [(start, end, word)]; when the mention is found there its window is tight (E-4)."""
     occ, skipped = [], 0
     lo = (body_min[0] or 0) * 60 - 5
     hi = (body_min[1] * 60 + 5) if body_min[1] and body_min[1] < 9999 else None
@@ -136,15 +164,24 @@ def find_occurrences(parts, entries, alignment, body_min):
                     if u["start"] < lo or (hi is not None and u["end"] > hi):
                         continue                                       # outside the record: not in the transcript
                     start, end = float(u["start"]), float(u["end"])
-                    if end - start <= MAX_WINDOW_S:
-                        t0, t1 = start - PAD_S, end + PAD_S
+                    win = word_window(words or [], start, end, m.group(1), e["name"])
+                    if win:
+                        (t0, t1), how = win, "words"
+                    elif end - start <= MAX_WINDOW_S:
+                        t0, t1, how = start - PAD_S, end + PAD_S, "line"
                     else:
                         frac = span[0] / max(1, len(text))
                         mid = start + frac * (end - start)
-                        t0, t1 = mid - MAX_WINDOW_S / 2, mid + MAX_WINDOW_S / 2
+                        t0, t1, how = mid - MAX_WINDOW_S / 2, mid + MAX_WINDOW_S / 2, "estimate"
+                    if end - start <= WIDE_WINDOW_S:                    # the pre-E-4 window, kept for the full pass
+                        w0, w1 = start - PAD_S, end + PAD_S
+                    else:
+                        wmid = start + span[0] / max(1, len(text)) * (end - start)
+                        w0, w1 = wmid - WIDE_WINDOW_S / 2, wmid + WIDE_WINDOW_S / 2
                     occ.append({"line_id": part["id"], "line_raw": part["raw"], "text": text, "entry_id": e["id"],
                                 "preferred": e["name"], "found": m.group(1), "kind": kind, "span": list(span),
-                                "t0": max(0.0, round(t0, 2)), "t1": round(t1, 2)})
+                                "t0": max(0.0, round(t0, 2)), "t1": round(t1, 2), "window": how,
+                                "wide": [max(0.0, round(w0, 2)), round(w1, 2)]})
     return occ, skipped
 
 
@@ -154,11 +191,16 @@ def build_clips(occ):
     clips = []
     for i in order:
         o = occ[i]
+        wide = o.get("wide") or [o["t0"], o["t1"]]
         if clips and o["t0"] <= clips[-1]["t1"] and max(o["t1"], clips[-1]["t1"]) - clips[-1]["t0"] <= MAX_MERGED_S:
-            clips[-1]["t1"] = max(clips[-1]["t1"], o["t1"])
+            c = clips[-1]
+            c["t1"] = max(c["t1"], o["t1"])
+            c["wide_t0"], c["wide_t1"] = min(c["wide_t0"], wide[0]), max(c["wide_t1"], wide[1])
         else:
-            clips.append({"t0": o["t0"], "t1": o["t1"]})
+            clips.append({"t0": o["t0"], "t1": o["t1"], "wide_t0": wide[0], "wide_t1": wide[1]})
         o["clip"] = len(clips) - 1
+    for c in clips:                                    # the full pass never runs on more than the old maximum
+        c["wide_t1"] = round(min(c["wide_t1"], c["wide_t0"] + WIDE_MERGED_S), 2)
     return clips
 
 
@@ -185,12 +227,16 @@ def prepare(job_path, settings):
         return {"skip": True, "note": "There are no expected names, so there is nothing to check at the audio."}
     pj = files.pipeline_job()
     alignment = {u["id"]: u for u in (read_json(os.path.join(files.work_dir(), "alignment.json"), []) or [])}
-    occ, skipped = find_occurrences(read_parts(files.parts_dir()), entries, alignment, pj.get("body_minutes") or [0, 9999])
+    from .undrafted import _first_pass_words
+    occ, skipped = find_occurrences(read_parts(files.parts_dir()), entries, alignment, pj.get("body_minutes") or [0, 9999],
+                                    words=_first_pass_words(pj))
     capped = False
     if len(occ) > MAX_CLIPS:
         occ, capped = sorted(occ, key=lambda o: o["t0"])[:MAX_CLIPS], True
     clips = build_clips(occ)
-    write_json(rng_p, {"clips": clips, "occurrences": occ, "skipped_without_audio_position": skipped, "capped": capped})
+    # min_agree travels with the clips so the worker's early exit uses the same rule as `judge` (E-4)
+    write_json(rng_p, {"clips": clips, "occurrences": occ, "skipped_without_audio_position": skipped, "capped": capped,
+                       "min_agree": MIN_AGREE})
     if not occ:
         write_json(sum_p, {"at": now_iso(), "occurrences": 0, "note": "no occurrences"})
         _stamp(files, 0, 0, 0, 0, 0, skipped, "no occurrences")
@@ -282,6 +328,11 @@ def finish(job_path):
                            "proposed": tally["propose"], "doubted": tally["doubt"], "unconfirmed": tally["unconfirmed"],
                            "enriched": enriched,
                            "skipped": rng.get("skipped_without_audio_position", 0), "capped": bool(rng.get("capped")),
+                           # E-4: how the work was saved (clips settled at normal gain; how each window was placed)
+                           "clips": len(rng["clips"]), "clip_seconds": round(sum(c["t1"] - c["t0"] for c in rng["clips"]), 1),
+                           "quiet_pass_skipped": out.get("quiet_pass_skipped", 0),
+                           "windows": {k: sum(1 for o in rng["occurrences"] if o.get("window") == k)
+                                       for k in ("words", "line", "estimate")},
                            "note": ""}
     items_mod.save(files, data)
     write_json(sum_p, data["name_verify"])

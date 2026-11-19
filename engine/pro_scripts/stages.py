@@ -17,7 +17,7 @@ import threading
 import time
 import traceback
 
-from . import audit, compute, faults
+from . import audit, awake, compute, faults
 from .parts import parts_hash
 from .store import JobFiles, append_jsonl, atomic_write_text, now_iso, read_json, read_jsonl, read_text
 
@@ -550,7 +550,8 @@ class Runner:
         while True:
             item = self.q.get()
             try:
-                self._run(*item)
+                with awake.keep_awake():                  # M-6: no standby while a stage runs
+                    self._run(*item)
             except (Exception, SystemExit) as e:  # never let the worker die (a SystemExit would end the thread)
                 self.publish({"type": "engine_error", "message": repr(e)})
                 # a run that failed before it started must not stay "queued" forever
@@ -587,7 +588,8 @@ class Runner:
             self.proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=env,
                                          cwd=self.s.pipeline_dir, creationflags=flags)
             self.current = run_id
-            rec = {"run_id": run_id, "status": "running", "pid": self.proc.pid}
+            # the device this attempt really uses (a retry after a graphics-card failure runs on the processor)
+            rec = {"run_id": run_id, "status": "running", "pid": self.proc.pid, "compute": env_compute(env)}
             if attempt == 1:
                 rec.update({"started_at": now_iso(), "started_ts": t0, "input_sha256": ih,
                             "log": os.path.relpath(log, files.dir), "compute": env_compute(env)})
@@ -709,7 +711,7 @@ class Runner:
         if moved:
             with open(log, "a", encoding="utf-8") as lf:
                 lf.write("\nresult files this run left were set aside as incomplete: %s\n" % ", ".join(moved))
-        fin = {"run_id": run_id, "status": status, "finished_at": now_iso(), "exit": code,
+        fin = {"run_id": run_id, "status": status, "finished_at": now_iso(), "exit": code, "compute": env_compute(env),
                "duration_s": round(time.time() - t0, 1), "output_sha256": input_hash(files),
                "parts_sha256": parts_hash(files.parts_dir()) if os.path.isdir(files.parts_dir()) else None}
         if retries:

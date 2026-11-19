@@ -122,3 +122,55 @@ def test_the_pipeline_keeps_its_old_settings_when_nobody_sets_any():
     env.update(CRP_DEVICE="cuda", CRP_CPU_THREADS="8")
     r = subprocess.run([PIPE_PY, "-c", code], cwd=s.pipeline_dir, env=env, capture_output=True, text=True, timeout=120)
     assert r.stdout.strip() == "('cuda', 'float16', 8)"
+
+
+def test_a_retry_after_a_graphics_card_failure_records_the_processor(tmp_path, sample_job, monkeypatch):
+    """The run record shows the device each attempt really used, not only the first."""
+    root = tmp_path / "root"
+    pipe = root / "AI INGESTION SOFTWARE" / "pipeline"
+    pipe.mkdir(parents=True)
+    (pipe / "crp.py").write_text(
+        "import os, sys, json\n"
+        "if os.environ.get('CRP_DEVICE') == 'cuda':\n"
+        "    print('RuntimeError: CUDA failed with error out of memory', file=sys.stderr); sys.exit(1)\n"
+        "d = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), 'review'); os.makedirs(d, exist_ok=True)\n"
+        "json.dump({'min_gap': 5, 'body': [0, 1], 'gaps': []}, open(os.path.join(d, 'gaps_out.json'), 'w'))\n",
+        encoding="utf-8")
+    monkeypatch.setattr(stages, "POLL_S", 0.02)
+    monkeypatch.setattr(compute, "choose", lambda *a, **k: {"device": "cuda", "compute_type": "float16",
+                                                             "cpu_threads": 4, "note": "", "probe": None})
+    s = dataclasses.replace(load_settings(), court_reporting_root=str(root), pipeline_python=sys.executable,
+                            data_root=str(tmp_path / "ws"))
+    runner = stages.Runner(s)
+    rid = runner.enqueue(sample_job, "gaps", "Riley Scopist")
+    files = JobFiles(sample_job)
+    for _ in range(400):
+        r = next(x for x in stages.runs(files) if x["run_id"] == rid)
+        if r.get("status") in ("done", "failed"):
+            break
+        time.sleep(0.02)
+    assert r["status"] == "done" and r["retry"]["reason"] == "gpu_failed"
+    assert r["compute"]["device"] == "cpu" and r["compute"]["compute_type"] == "int8"
+
+
+def test_the_pc_is_kept_awake_while_a_stage_runs_and_released_after_even_on_failure(sample_job, settings, monkeypatch):
+    from pro_scripts import awake
+    calls = []
+    monkeypatch.setattr(awake, "_set", lambda flags: calls.append(flags))
+    runner = stages.Runner(settings)
+    seen = []
+
+    def fake_run(*a):
+        seen.append(list(calls))
+        if a[2] == "boom":
+            raise RuntimeError("the stage blew up")
+    monkeypatch.setattr(runner, "_run", fake_run)
+    runner.q.put((sample_job, "align", "ok", "R", [], {}))
+    runner.q.put((sample_job, "align", "boom", "R", [], {}))
+    for _ in range(200):
+        if len(calls) >= 4:
+            break
+        time.sleep(0.01)
+    on, off = awake.ES_CONTINUOUS | awake.ES_SYSTEM_REQUIRED, awake.ES_CONTINUOUS
+    assert seen[0] == [on]                                   # held while the first stage ran
+    assert calls == [on, off, on, off]                       # and always given back, also after the failure

@@ -562,7 +562,8 @@ def run_stage(job_id: str, stage: str, b: RunStage):
                                     "status": "running", "started_at": now_iso(), "run_by": who,
                                     "command": ["engine", "first draft"]})
         try:
-            res = drafts.make_first_draft(p, who, overwrite="--overwrite" in b.args)
+            # the same speaker naming as the automatic draft; a redraft also keeps speakers already named (by time)
+            res = drafts.make_first_draft(p, who, overwrite="--overwrite" in b.args, smart_speakers=True)
         except drafts.DraftError as e:
             append_jsonl(files.stages, {"run_id": run_id, "status": "failed", "finished_at": now_iso(),
                                         "error_tail": [str(e)]})

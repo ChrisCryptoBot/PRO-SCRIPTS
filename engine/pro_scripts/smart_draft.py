@@ -902,6 +902,7 @@ def upgrade_job_transcript(
     who: str,
     raw_text: str | None = None,
     overwrite: bool = True,
+    keep_roster: bool = False,
 ) -> dict:
     """Resolve speakers and spelled words on a job and write clean part01.txt + roster."""
     files = JobFiles(job_path)
@@ -942,11 +943,18 @@ def upgrade_job_transcript(
     atomic_write_text(os.path.join(parts_dir, "part01.txt"), "\n".join(lines) + "\n")
     after = parts_hash(parts_dir)
 
+    old_labels = dict(pj.get("labels") or {})
+    old_names = dict((pj.get("speakers") or {}).get("names") or {})
     pj.setdefault("labels", {}).update(custom_labels)
     # Remove unused legacy keys no longer referenced if replacing cleanly
     if raw_text is not None or overwrite:
         pj["labels"] = custom_labels
     pj.setdefault("speakers", {})["names"] = speaker_names
+    if keep_roster:
+        # a redraft keeps the roster the reporter built for every speaker code still in the draft
+        used = {ln.split(":", 1)[0] for ln in lines if ":" in ln}
+        pj["labels"] = dict({k: v for k, v in old_labels.items() if k in used}, **custom_labels)
+        pj["speakers"]["names"] = dict({k: v for k, v in old_names.items() if k in used}, **speaker_names)
     body = pj.get("body_minutes") or [0, 9999]
     if body[0] == 0 and body[1] >= 9999:
         from . import audio as audio_mod

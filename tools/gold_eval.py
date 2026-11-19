@@ -246,6 +246,7 @@ def run_hearing(e, g, stamp, model, timeout):
                                             "compute")}
                      for r in e.call("GET", "/jobs/%s/stages" % job)["runs"]],
             "metrics": e.call("GET", "/jobs/%s/metrics" % job),
+            "name_check": (e.call("GET", "/jobs/%s/expected-names" % job) or {}).get("audio_check"),
             "gold": {k: v for k, v in g.items() if not k.startswith("_")}, "reference": g["_reference"]}
     return snap
 
@@ -375,6 +376,9 @@ def main(argv=None):
         os.makedirs(run_dir, exist_ok=True)
         print("isolated engine in %s; snapshots in %s" % (work, run_dir))
         e = Engine(settings, work, o.port, o.device, o.cpu_threads)
+        from pro_scripts import awake
+        guard = awake.keep_awake()                       # M-6: a sleeping PC would stall every hearing
+        guard.__enter__()
         try:
             for g in hs:
                 t0 = time.time()
@@ -390,6 +394,7 @@ def main(argv=None):
                 print("[%s] done in %.0f s (chain: %s)" % (g["_name"], time.time() - t0, snap["chain"]["state"]),
                       flush=True)
         finally:
+            guard.__exit__(None, None, None)
             e.stop()
             if not o.keep:
                 cache = os.path.join(os.path.expanduser("~"), ".court-pipeline", "cache")

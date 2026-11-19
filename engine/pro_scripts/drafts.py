@@ -58,6 +58,10 @@ TURN_PAUSE_ANY = 1.5               # s of silence that starts a new turn even mi
 
 
 def _turns(segments, b0, b1):
+    return [t for _s, _e, t in _turns_timed(segments, b0, b1)]
+
+
+def _turns_timed(segments, b0, b1):
     """Turn texts inside the record.  Recognizer segments do not follow speakers (one segment can
     hold the Court and counsel; one sentence can be cut across two segments), so with word timings
     the words are re-grouped: a new turn starts after a sentence end followed by a pause, or after
@@ -72,7 +76,7 @@ def _turns(segments, b0, b1):
             if b0 <= mid <= b1:
                 fallback.append((s["t"], _clean(s.get("text"))))
     if not words:
-        return [t for _, t in sorted(fallback)]
+        return [(t0, t0, t) for t0, t in sorted(fallback)]
     words.sort()
     turns, cur = [], [words[0]]
     for prev, w in zip(words, words[1:]):
@@ -82,7 +86,7 @@ def _turns(segments, b0, b1):
             cur = []
         cur.append(w)
     turns.append(cur)
-    return [_join_words([x[2] for x in t]) for t in turns]
+    return [(t[0][0], t[-1][1], _join_words([x[2] for x in t])) for t in turns]
 
 
 def _join_words(ws):
@@ -97,7 +101,35 @@ def _join_words(ws):
     return _clean(out)
 
 
-def draft_lines(segments, body_minutes, hearing_date=None):
+def _carried_code(t0, t1, carry):
+    """The speaker of the old line this new turn overlaps most (at least half of the new turn, or 1 s), else None."""
+    best, best_ov = None, 0.0
+    for a, b, code in carry or ():
+        ov = min(t1, b) - max(t0, a)
+        if ov > best_ov:
+            best, best_ov = code, ov
+    need = min(1.0, max(0.05, (t1 - t0) * 0.5))
+    return best if best and best_ov >= need else None
+
+
+def old_speakers(files):
+    """[(start, end, code)] for the labeled spoken lines of the current draft, from its alignment, but only when that
+    alignment belongs to this exact draft (otherwise times and lines would not match and nothing is carried)."""
+    from .parts import read_parts
+    meta = None
+    try:
+        meta = json.load(open(os.path.join(files.work_dir(), "alignment.meta.json"), encoding="utf-8"))
+        al = json.load(open(os.path.join(files.work_dir(), "alignment.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not meta or meta.get("parts_sha256") != parts_hash(files.parts_dir()):
+        return []
+    codes = {p["id"]: p["code"] for p in read_parts(files.parts_dir())}
+    return [(u["start"], u["end"], codes[u["id"]]) for u in al
+            if u.get("start") is not None and codes.get(u["id"]) not in (None, "U", "N", "X", "B", "P", "S", "MARK", "+")]
+
+
+def draft_lines(segments, body_minutes, hearing_date=None, carry=None):
     b0, b1 = body_minutes[0] * 60.0, body_minutes[1] * 60.0
     out = ["// First draft from the first-pass recognizer. Every turn starts as UNIDENTIFIED SPEAKER (U:).",
            "// Relabel speakers in the workspace; the voice check suggests names once a few lines are labeled.",
@@ -109,10 +141,10 @@ def draft_lines(segments, body_minutes, hearing_date=None):
         out.append("N: " + " " * max(0, int(round(33.5 - len(dl) / 2.0))) + dl)
         out.append("N:")
     n = 0
-    for t in _turns(segments, b0, b1):
+    for t0, t1, t in _turns_timed(segments, b0, b1):
         if not re.search(r"[A-Za-z0-9]", t):
             continue
-        out.append("U: " + t)
+        out.append("%s: %s" % (_carried_code(t0, t1, carry) or "U", t))
         n += 1
     out.append("MARK: adjourn")
     return out, n
@@ -151,6 +183,9 @@ def make_first_draft(job_path, who, overwrite=False, smart_speakers=False, auto_
     has_content = any(open(p, encoding="utf-8-sig").read().strip() for p in existing)
     before = parts_hash(parts_dir) if existing else None
     snapshot = None
+    # a redraft (the record window changed) keeps the speakers already named: each new turn takes the label of the
+    # old line it overlaps in time; lines nobody had named stay U
+    carry = old_speakers(files) if has_content else []
     if has_content:
         if not overwrite:
             raise DraftError("Part files already have text. Replacing them needs an explicit confirmation.")
@@ -159,16 +194,17 @@ def make_first_draft(job_path, who, overwrite=False, smart_speakers=False, auto_
         for p in existing:
             os.remove(p)
     rec = json.load(open(files.record, encoding="utf-8")) if os.path.exists(files.record) else {}
-    lines, n = draft_lines(segs, body, rec.get("hearing_date"))
+    lines, n = draft_lines(segs, body, rec.get("hearing_date"), carry=carry)
+    carried = sum(1 for ln in lines if re.match(r"^(?!U:|N:|MARK:|//)[A-Za-z0-9+]+:", ln))
     if n == 0:
         raise DraftError("No recognized speech falls inside the record window. Check the record start and end.")
     atomic_write_text(os.path.join(parts_dir, "part01.txt"), "\n".join(lines) + "\n")
     if smart_speakers:
         from .smart_draft import upgrade_job_transcript
-        upg = upgrade_job_transcript(job_path, who, overwrite=True)
-        return {**upg, "replaced": bool(has_content)}
+        upg = upgrade_job_transcript(job_path, who, overwrite=True, keep_roster=bool(carry))
+        return {**upg, "replaced": bool(has_content), "carried": carried}
     after = parts_hash(parts_dir)
     audit.log(files, pj["job_id"], "drafted", reviewer=who, before=before, after={"turns": n, "file": "part01.txt"},
               input_sha256=before, output_sha256=after, snapshot=os.path.basename(snapshot) if snapshot else None,
-              source="first-pass ASR (asr_main.jsonl)", body_minutes=body)
-    return {"turns": n, "parts_sha256": after, "replaced": bool(has_content)}
+              source="first-pass ASR (asr_main.jsonl)", body_minutes=body, carried_speakers=carried)
+    return {"turns": n, "parts_sha256": after, "replaced": bool(has_content), "carried": carried}
