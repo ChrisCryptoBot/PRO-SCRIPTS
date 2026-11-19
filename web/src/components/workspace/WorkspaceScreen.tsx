@@ -621,7 +621,9 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
             onConfirm: () => decide(item, action, true),
           });
         } else {
-          setActionErr(`Conflict (409): ${e.message}. Refresh the item before retrying.`);
+          // the engine's reason is the message (one plain sentence); terse older ones get the usual hint
+          const msg = String(e.message).trim();
+          setActionErr(/[.!?]$/.test(msg) ? msg : `${msg}. Refresh the item before retrying.`);
         }
       } else {
         setActionErr(e instanceof ApiError ? e.message : String(e));
@@ -2569,8 +2571,36 @@ export const WorkspaceScreen: React.FC<WorkspaceScreenProps> = ({
                               e != null ? Math.min(maxDur, e) : null
                             );
                           };
+                          const recChoices = Array.isArray(selectedItem.evidence?.choices)
+                            ? (selectedItem.evidence.choices as Array<{ start: number; text?: string; this_case?: boolean }>)
+                            : [];
                           return (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              {selectedItem.notice && (
+                                <div className="ps-alert is-accent" role="note" style={{ fontSize: 12 }}>
+                                  {selectedItem.notice}
+                                </div>
+                              )}
+                              {recChoices.length > 0 && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }} aria-label="Case calls heard">
+                                  {recChoices.map((ch) => (
+                                    <button
+                                      key={ch.start}
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      style={{ justifyContent: 'flex-start', textAlign: 'left', whiteSpace: 'normal', height: 'auto', padding: '4px 8px' }}
+                                      title="Put this time in Start; listen first, then Apply"
+                                      onClick={() => {
+                                        setRecStartInput(mmss(ch.start));
+                                        setRecBoundsErr(null);
+                                      }}
+                                    >
+                                      <span className="tnum" style={{ fontWeight: 700, marginRight: 6 }}>{mmss(ch.start)}</span>
+                                      <span style={{ color: 'var(--color-muted)' }}>{(ch.text ?? '').slice(0, 90)}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                               <div className="ws-bounds-grid">
                                 <label className="ws-bounds-field">
                                   <span>Start</span>

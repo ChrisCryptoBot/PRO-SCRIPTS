@@ -130,6 +130,10 @@ def make_first_draft(job_path, who, overwrite=False, smart_speakers=False, auto_
         raise DraftError("Confirm the record start first: the draft only covers the record (standard 1).")
     segs = _asr_segments(pj)
     if not segs:
+        asr = os.path.join(os.path.expanduser("~"), ".court-pipeline", "cache", pj["job_id"], "asr_main.jsonl")
+        if os.path.exists(asr):          # transcription ran and heard nothing (a silent or very short recording)
+            raise DraftError("No speech was recognized in this recording, so there is nothing to draft. Check that "
+                             "this is the right recording and that it plays on this PC.")
         raise DraftError("Run Transcription first: there is no first-pass text to draft from.")
     if body[0] == 0 and body[1] >= 9999 and (auto_record or window):
         max_e = max((float(s.get("e") or s.get("t") or 0) for s in segs), default=0.0)

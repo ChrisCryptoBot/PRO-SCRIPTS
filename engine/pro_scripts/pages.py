@@ -21,7 +21,20 @@ def load_builder_job(job_path, settings=None):
     return bv, bv.load_job(job_path)
 
 
+class TranscriptError(ValueError):
+    """The builder refused the part files (it signals that with SystemExit, which must never escape into the engine)."""
+
+
 def render_pages(job_path, settings=None):
+    """The builder's own refusal (an unknown speaker code, a bad mark) becomes a TranscriptError with its message.  A
+    SystemExit escaping into a request or the stage worker thread would end it instead of reporting the problem."""
+    try:
+        return _render_pages(job_path, settings)
+    except SystemExit as e:
+        raise TranscriptError(str(e.code if e.code is not None else e)) from None
+
+
+def _render_pages(job_path, settings=None):
     """-> {"pages": [{"page": 5, "lines": [{"n": 1, "text": "...", "src": "part01.txt:2" | None}]}],
            "first_body_page", "last_body_page", "total_pages", "src_to_pl": {src: [page, line]}}"""
     files = JobFiles(job_path)

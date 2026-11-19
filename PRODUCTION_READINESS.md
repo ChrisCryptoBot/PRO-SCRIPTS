@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Document version | 1.1 (2026-11-17): adds the efficiency standard (7A) and E-items |
+| Document version | 1.2 (2026-11-18): Phase 6 (M-5 fault injection, M-7 structure, M-8 gold harness); section 9 statuses per row; 6.5 first synthetic baseline |
 | Applies to | Verikat Pro engine, web UI, cloud wallet service, and the audio pipeline behind them |
 | Owner | _(name the person accountable for release decisions)_ |
 | Status | **NOT RELEASED.** Release gate (section 16) is not yet met. |
@@ -159,11 +159,11 @@ This is the largest gap. Nothing in the release gate (section 16) can pass witho
 
 | Item | Requirement | Status |
 |---|---|---|
-| Size | 10 to 20 hearings, each with a person-verified transcript | NOT STARTED |
+| Size | 10 to 20 hearings, each with a person-verified transcript | NOT STARTED (the harness exists; 0 real verified hearings in the set) |
 | Coverage | Real-room audio; heavy crosstalk; soft-spoken judge; accents; phone-in speaker; 3+ hour file; multi-defendant docket; a hearing with a mid-hearing recess | NOT STARTED |
-| Storage | **Local only, never in the public repo.** Real audio and verified transcripts stay on the owner's machine under a path outside the repo. Synthetic hearings (fictional) may live in the repo. | OPEN |
+| Storage | **Local only, never in the public repo.** Real audio and verified transcripts stay on the owner's machine under a path outside the repo. Synthetic hearings (fictional) may live in the repo. | DONE for the tool: `tools/gold_eval.py` takes the gold folder as a path; the synthetic set is generated (not committed) into `%USERPROFILE%\.court-pipeline\gold\synthetic`; the results log and run snapshots are written next to the gold folder |
 | Ground truth | Produced and signed off by a licensed reporter; recorded with the date and the person | OPEN |
-| Starting corpus | The reference hearings already delivered, plus synthetic fictional ones | PARTIAL: one reference hearing wired into `verify_reference.py` |
+| Starting corpus | The reference hearings already delivered, plus synthetic fictional ones | PARTIAL: 3 synthetic hearings (crosstalk, whispered aside, spelled names) run through `tools/gold_eval.py`; the delivered reference hearing is wired into `verify_reference.py` (format) but not yet into the gold set (needs its verified transcript in the gold layout, kept outside the repo) |
 
 ### 6.2 What is measured, per hearing
 
@@ -195,6 +195,37 @@ This is the largest gap. Nothing in the release gate (section 16) can pass witho
 ### 6.4 Regression rule
 
 Run the gold set after every change to the pipeline, a model, a threshold, or a filter. A run that makes any release-target metric worse fails the change. Record each run (date, commit, model versions, scores) in a results log.
+
+### 6.5 The harness, and the first (synthetic) baseline, 2026-11-18
+
+`tools/gold_eval.py <gold folder>` (M-8). For each hearing it makes a job the way the watch folder does, in an engine it starts itself on its own port and scratch folders (your engine and jobs are never touched), lets the chain run, confirms the record as a person would (the machine's proposal when within 3 s / 5 s of the verified window), lets the chain finish, and snapshots the machine draft **before any review decision**. Scoring is `engine/pro_scripts/gold.py`:
+
+- words: lower case, punctuation dropped, "(inaudible)" one word, a spelling in the handbook form ("R-E-Y-E-S") one word; exact edit-distance alignment between anchors;
+- missed speech: reference words with no counterpart; an *omission* is a run of 3+ missed words; it counts as *flagged* only if a gap-type item (sweep, heard-but-not-drafted) is anchored next to it or overlaps it in time;
+- a flag is *real* only when it points at its own kind of problem: gap → missing speech; speaker → a wrong speaker on its line; inaudible or name → wrong words on its line;
+- speaker accuracy: each reference turn takes the majority speaker of the draft words matched to it; machine codes are matched to the reference's by surname, UNIDENTIFIED counts as wrong; "checked" applies every relabel the voice check proposed, name accuracy "checked" every spelling the name check proposed;
+- gated (exit 1 when worse than the last **passing** run on the same set): undetected omissions, omission flag recall, flag precision, inaudible false negatives, speaker accuracy after the check, name accuracy after the check, and word error rate. A failed run is logged but never becomes the bar.
+
+**First baseline: synthetic set only (3 fictional hearings, 2.5 minutes of audio, medium.en, commit 8e7d8c8 plus this phase's uncommitted work).** These are NOT accuracy claims about real hearings; the set is text-to-speech audio and its references are the scripts.
+
+| Measure | Result | Reading |
+|---|---|---|
+| Word error rate | 0.056 | Mostly formatting: "$500" vs "five hundred dollar", "vs." vs "versus", "99022 -B" |
+| Missed speech | 0.021 | No omission of 3+ words |
+| Undetected omissions | 0 | (none to detect) |
+| Flag precision / recall | 0.0 / 0.0 | 1 flag raised in 3 hearings ("skipped audio span" with nothing found); 0 of 35 real problems (word, line and speaker errors) flagged |
+| Name accuracy (draft / checked) | 1.0 / 1.0 | 18 name words |
+| Speaker accuracy (all turns / named turns) | 0.22 / 0.83 | The first draft leaves most turns UNIDENTIFIED; the voice check proposed no relabels |
+| Record start found | 3 of 3 | Within 0.21 s of the verified start |
+| Real-time factor | 1.8 | Machine minutes per audio minute (mostly model loading on 1-minute files) |
+
+What it showed (each is a lead for E-items, not yet acted on):
+1. **Crosstalk is not flagged.** In `crosstalk` the Judge and Ms. Reyes overlap; the draft merged both into one garbled turn under one speaker ("I Judge, if may, report the was sent...") and **no review item was raised**. Section 9 B ("two people at once") is therefore not met.
+2. **Speaker labels are the weakest link.** 78% of turns are UNIDENTIFIED or wrong after the machine's steps; the voice check had too few labeled lines to learn the voices. Target 6.3 is 98% "after check".
+3. **The whispered aside was not missed** (text-to-speech "x-soft" is still clear); a quieter fixture is needed to test the sweep.
+4. **A spelled name came out joined** ("WHITCOMB" for W-H-I-T-C-O-M-B) in `spelled`, while "R-E-Y-E-S" came out right.
+
+Regression proof: the same run with one hearing deliberately made worse (one name misspelled, one speaker label removed, one 17-word turn deleted) exits 1 naming the four gated measures that got worse, and with `--no-log` leaves the log unchanged; `engine/tests/test_gold_harness.py` proves the same without models.
 
 ---
 
@@ -330,56 +361,63 @@ Whisper accepts only a short prompt (roughly the last 200 tokens count), so the 
 
 Goal: each row has a fixture (a fictional input that triggers it) and an automated test that checks three things: the message is plain, the gate stays blocked, and nothing downstream ran on bad data. A fault-injection test mode makes the failure on demand.
 
-Status of the whole matrix: **NOT STARTED** unless noted.
+**Fault-injection test mode (M-5, 2026-11-18):** `engine/pro_scripts/faults.py`. Honored only when the engine runs with `PRO_SCRIPTS_FAULT_MODE=1` (tests and development; never set in normal use). `PRO_SCRIPTS_FAULTS="transcribe=oom,findcall=malformed_output*1"` swaps the named stage's command for a stand-in that fails the way the real failure does: `corrupt_audio`, `killed`, `malformed_output`, `missing_output`, `timeout` (hang), `oom`, `disk_full` (half-written result), `file_locked`; `*n` fires on the first n attempts only. The suite `engine/tests/test_fault_injection.py` drives the real app hooks, runner, chain and gate on a fictional job with a fake pipeline that writes the real result files, and asserts the three things above for every fault. Rows marked NOT BUILT have no fixture yet.
 
 ### A. Audio
-| Case | Expected behavior |
-|---|---|
-| Silent start | Case call still found; record unconfirmed until a person confirms |
-| Recording stops mid-hearing | Flag a truncated recording; no certificate language implying completeness |
-| Multiple files for one hearing | Joined in order with seams recorded, or refused with a clear message |
-| Very long file (4h+) | Memory-safe; progress shown; estimated time shown up front |
-| Mono / stereo / sample-rate mismatch | Normalized; no crash |
-| Clipping, heavy hum | Decoded or flagged, never silently dropped |
-| Phone-in speaker | Low-quality voice flagged; speaker check marked weak |
-| Corrupt file | Plain sentence; log holds the traceback (DONE) |
+| Case | Expected behavior | Status |
+|---|---|---|
+| Silent start | Case call still found; record unconfirmed until a person confirms | NOT BUILT (needs real audio through the real recognizer; the "no case call" path below covers a recording where nothing is found) |
+| Recording stops mid-hearing | Flag a truncated recording; no certificate language implying completeness | NOT BUILT |
+| Multiple files for one hearing | Joined in order with seams recorded, or refused with a clear message | DONE (refused, M-7): the New Job box refuses several dropped files instead of keeping the first; a second upload to a job that has a recording is refused unless the person chooses Replace; the watch folder holds files named as numbered parts ("Part 2", "2 of 3") with a plain note instead of making one job per part. Joining is NOT built |
+| Very long file (4h+) | Memory-safe; progress shown; estimated time shown up front | NOT BUILT (M-6, E-11) |
+| Mono / stereo / sample-rate mismatch | Normalized; no crash | NOT BUILT |
+| Clipping, heavy hum | Decoded or flagged, never silently dropped | NOT BUILT |
+| Phone-in speaker | Low-quality voice flagged; speaker check marked weak | NOT BUILT |
+| Corrupt file | Plain sentence; log holds the traceback | DONE (fault `corrupt_audio`: halts the chain, gate blocked) |
+| Very short or silent clip | Handled or refused with a plain message | DONE (M-7): nothing recognized, the record item says no case call was found, the draft says no speech was recognized, delivery blocked |
 
 ### B. Speech
-| Case | Expected behavior |
-|---|---|
-| Two people at once | Kept word for word where decodable; otherwise an inaudible item |
-| Whisper or aside | Raised by the sweep or the heard-but-not-drafted check |
-| Foreign-language phrase | Flagged for a person; never translated silently |
-| Spelled-out name | Joined into the hyphenated form (DONE) |
-| Numbers, dates, times read aloud | Written per handbook (DONE) |
-| Recess mid-hearing | Handled per format rules |
-| Repetition loop, invented text over silence | Not written into the draft; raised for review |
+| Case | Expected behavior | Status |
+|---|---|---|
+| Two people at once | Kept word for word where decodable; otherwise an inaudible item | MEASURED, not asserted: synthetic gold hearing `crosstalk` (M-8); see section 6 and the QA log |
+| Whisper or aside | Raised by the sweep or the heard-but-not-drafted check | MEASURED: synthetic gold hearing `aside` |
+| Foreign-language phrase | Flagged for a person; never translated silently | NOT BUILT |
+| Spelled-out name | Joined into the hyphenated form | DONE; also MEASURED: synthetic gold hearing `spelled` |
+| Numbers, dates, times read aloud | Written per handbook | DONE |
+| Recess mid-hearing | Handled per format rules | NOT BUILT |
+| Repetition loop, invented text over silence | Not written into the draft; raised for review | NOT BUILT |
 
 ### C. Structure
-| Case | Expected behavior |
-|---|---|
-| Same case called twice | Both calls found; person chooses |
-| Second case in the same file | Record window limited to the confirmed case |
-| Never reaches a case call | Record stays unconfirmed; delivery blocked |
-| Very short clip | Handled or refused with a plain message |
+| Case | Expected behavior | Status |
+|---|---|---|
+| Same case called twice | Both calls found; person chooses | DONE (M-7): no proposal; the item lists each call with its time, one click puts it in Start; accepting without choosing is refused with the reason |
+| Second case in the same file | Record window limited to the confirmed case | DONE (M-7): the proposed end stops before the other case's call (or at this case's recess before it), and the item says so; a case called before this one is noted |
+| Never reaches a case call | Record stays unconfirmed; delivery blocked | DONE (M-7) |
+| Very short clip | Handled or refused with a plain message | DONE (see A) |
+| Two case calls, neither matching the job | Person chooses | DONE (M-7) |
 
 ### D. Names
-| Case | Expected behavior |
-|---|---|
-| Name said two ways; nickname vs. legal name | Flagged for a person |
-| Similar surnames | Confusable-names list; verified at the audio |
+| Case | Expected behavior | Status |
+|---|---|---|
+| Name said two ways; nickname vs. legal name | Flagged for a person | NOT BUILT |
+| Similar surnames | Confusable-names list; verified at the audio | PARTIAL (E-7 checks every expected-name mention at the audio; no confusable-names list) |
 
 ### E. System and operations
-| Case | Expected behavior |
-|---|---|
-| Engine restart mid-run | Stuck runs closed as failed (DONE) |
-| Full disk | Run fails with a plain sentence; no partial files left looking complete |
-| Windows long path | DONE (capped names; run fails closed) |
-| OneDrive file lock | Retry, then a plain error |
-| Two runs on the same job | Second refused or queued |
-| Browser closed mid-build | Build continues; result visible on return |
-| Hard crash during review | Edits and decisions not lost (see M-4) |
-| Machine sleeps during a long run | Prevented while a run is active (see M-6) |
+| Case | Expected behavior | Status |
+|---|---|---|
+| Engine restart mid-run | Stuck runs closed as failed | DONE |
+| Process killed (no traceback) | Plain sentence; chain halted | DONE (fault `killed`) |
+| Step hangs with no output | Stopped and reported, never waits forever | DONE (M-5): a run whose log and progress do not change for 60 minutes (`STALL_S`) is stopped and fails with a plain sentence (fault `timeout`) |
+| Step exits normally but its result is missing, old, half-written or garbage | Never read as "found nothing" | DONE (M-5): every successful run's result files must exist, be written by that run, parse, and have the fields readers need; otherwise the run fails plainly. Files a failed run left are moved aside as `*.incomplete` (faults `malformed_output`, `missing_output`, `disk_full`) |
+| Out of memory | Retry smaller model, then plain error | DONE (M-3; fault `oom`) |
+| Full disk | Run fails with a plain sentence; no partial files left looking complete | DONE (fault `disk_full`) |
+| Windows long path | Capped names; run fails closed | DONE |
+| OneDrive file lock | Retry, then a plain error | DONE (M-5): a stage that hits a locked file is tried once more after 10 s, then fails plainly (fault `file_locked`); the engine's own reads and atomic replaces retry for up to 2 s when Windows briefly refuses a file being replaced |
+| Builder refuses the part files | Plain error, never a crash | DONE (M-5): the builder's `SystemExit` becomes an ordinary error; the stage worker survives it |
+| Two runs on the same job | Second refused or queued | DONE (queued, never at the same time; test) |
+| Browser closed mid-build | Build continues; result visible on return | NOT TESTED (builds run in the engine, not the browser) |
+| Hard crash during review | Edits and decisions not lost | DONE (M-4) |
+| Machine sleeps during a long run | Prevented while a run is active | NOT BUILT (M-6) |
 
 ---
 
@@ -479,10 +517,10 @@ Status: **NOT STARTED.**
 | **M-2** | "DRAFT: NOT CERTIFIED" marker on every export until the gate is green | Exports from uncleared jobs currently look final | DONE (verified 2026-11-17) |
 | **M-3** | Retry-then-degrade: transcribe (smaller model, shorter windows), build (temp-copy retry, DOCX-only fallback) | Out-of-memory and LibreOffice hangs are the likeliest real failures | PARTIAL (2026-11-17): build side DONE; transcribe retries with a smaller model but not shorter windows (needs a pipeline change; see section 9) |
 | **M-4** | Keep unsaved typing safe every few seconds; crash recovery | A hard crash must not lose a reviewer's work | DONE (2026-11-17), as designed below: saved edits were already crash-safe; typed-but-unsaved text is now kept on this PC and offered back |
-| **M-5** | Fault-injection test mode plus the first dozen edge-case fixtures (section 9) | Makes "battle tested" repeatable | NOT STARTED |
+| **M-5** | Fault-injection test mode plus the first dozen edge-case fixtures (section 9) | Makes "battle tested" repeatable | DONE (2026-11-18): `pro_scripts/faults.py` (test mode, off unless `PRO_SCRIPTS_FAULT_MODE=1`; 8 fault kinds) and `tests/test_fault_injection.py` (19 tests through the real app, runner, chain and gate: plain message, gate blocked, nothing downstream). Faults it exposed, all fixed: no check that a finished step left a usable result; no stall watchdog; full disk and locked files had no plain message or retry; a failed review-list refresh left the chain saying "next" forever; Windows read/replace races; the builder's `SystemExit` could kill the stage worker thread; the sweep finishing after the draft sent automatic jobs back to "make the draft again" (a Phase 5 bug). Section 9 lists, row by row, what has a fixture and what does NOT |
 | **M-6** | Prevent sleep during a run; preflight disk/RAM/time; auto-select model by RAM; delete temp files after delivery | Long runs and low-memory machines | NOT STARTED |
-| **M-7** | Structural edge cases: multiple case calls, multiple files per hearing, multi-defendant dockets | Real dockets have them | NOT STARTED |
-| **M-8** | Gold-set harness with the metrics in 6.2 and the results log | Nothing else can be called measured without it | NOT STARTED |
+| **M-7** | Structural edge cases: multiple case calls, multiple files per hearing, multi-defendant dockets | Real dockets have them | PARTIAL (2026-11-18): `items.record_structure` + `tests/test_record_structure.py` (17 tests). Same case called twice, or two calls matching nothing: no proposal, the person chooses from the listed calls (Workspace shows the note and one-click choices). Another case called after this one: the proposed end stops before it, with a note. No case call: nothing proposed, delivery blocked. Several recordings: refused, never silently joined or dropped (New Job box, upload without Replace, watch-folder numbered parts held). **Not done:** joining parts in order with recorded seams; a record made of two separate windows (a case called, passed, and called again where both stretches belong in the transcript); multi-defendant dockets (one call naming several defendants) are not treated specially |
+| **M-8** | Gold-set harness with the metrics in 6.2 and the results log | Nothing else can be called measured without it | DONE as a harness (2026-11-18): `tools/gold_eval.py` (isolated engine, runs the chain, scores, logs, exit 1 on a worse gated measure, `--rescore` for saved runs), scoring in `pro_scripts/gold.py` (17 hand-made-example tests), log and rule tested in `tests/test_gold_harness.py`; 3 synthetic hearings (`make_synthetic_hearing.py --gold`). The gold SET is still synthetic only: no real person-verified hearing is in it yet (section 6.1). Review time needs a person and is not measured |
 | **M-9** | Version stamping, dependency pinning, and the hash binding of audio, transcript and model versions to each delivery | Reproducibility and an evidence trail | NOT STARTED |
 | **M-10** | Backup outside OneDrive plus a tested restore | A single sync problem should not lose a job | NOT STARTED |
 | **M-11** | Supported-scope table shown in the app; non-verified types labeled "preview" | Honest claims | NOT STARTED |

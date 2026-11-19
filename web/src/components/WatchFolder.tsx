@@ -44,13 +44,20 @@ const STATUS_WORD: Record<InboxEvent['status'], string> = {
   ignored: 'Skipped',
   failed: 'Problem',
   duplicate: 'Already had it',
+  held: 'Needs you',
 };
+
+/** Inbox events a person must act on (shown on the Jobs screen): failures, and files held because they look like
+ *  numbered parts of one hearing (M-7).  Newest first, at most three. */
+export function needsAttention(recent: InboxEvent[]): InboxEvent[] {
+  return recent.filter((e) => e.status === 'failed' || e.status === 'held').slice(0, 3);
+}
 
 /** The small line on the Jobs screen: is the watch folder on, when it last looked, and anything that went wrong. */
 export const InboxIndicator: React.FC<{ onOpenSettings?: () => void }> = ({ onOpenSettings }) => {
   const { status } = useInbox();
   if (!status || !status.enabled) return null;
-  const problems = status.recent.filter((e) => e.status === 'failed').slice(0, 3);
+  const problems = needsAttention(status.recent);
   return (
     <div
       data-testid="inbox-indicator"

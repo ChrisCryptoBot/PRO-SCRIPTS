@@ -68,6 +68,7 @@ def test_redraft_needs_confirmation_then_replaces(client, monkeypatch):
     jid = c.post("/api/jobs/import", json={"who": "R", "job_path": job}).json()["job_id"]
     import os
     asr_dir = os.path.join(os.path.expanduser("~"), ".court-pipeline", "cache", "fixture_doe_2025-07-10_bond")
+    made_dir = not os.path.isdir(asr_dir)
     os.makedirs(asr_dir, exist_ok=True)
     marker = os.path.join(asr_dir, "asr_main.jsonl")
     created = not os.path.exists(marker)
@@ -81,3 +82,5 @@ def test_redraft_needs_confirmation_then_replaces(client, monkeypatch):
     finally:
         if created:
             os.remove(marker)
+        if made_dir:
+            os.rmdir(asr_dir)

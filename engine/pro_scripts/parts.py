@@ -21,8 +21,8 @@ def part_files(parts_dir):
 
 def read_file_lines(path):
     """Lines exactly as stored (no trailing newline handling surprises)."""
-    text = open(path, encoding="utf-8-sig").read()
-    return text.split("\n")
+    from .store import read_text
+    return read_text(path).split("\n")
 
 
 def parse(raw):

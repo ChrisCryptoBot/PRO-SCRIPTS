@@ -17,9 +17,9 @@ import threading
 import time
 import traceback
 
-from . import audit
+from . import audit, faults
 from .parts import parts_hash
-from .store import JobFiles, append_jsonl, atomic_write_text, now_iso, read_json, read_jsonl
+from .store import JobFiles, append_jsonl, atomic_write_text, now_iso, read_json, read_jsonl, read_text
 
 # "draft" runs inside the engine (drafts.py), every other stage is `crp.py <job> <stage>`
 STAGES = ["transcribe", "findcall", "gaps", "draft", "align", "recover", "speakers", "names", "build"]
@@ -99,7 +99,6 @@ def stage_table(files):
         by["draft"]["status"] = "done"
         by["draft"]["detail"] = "part files on disk"
     drafted_at = by.get("draft", {}).get("finished_at") if by.get("draft", {}).get("status") == "done" else None
-    gaps_at = by.get("gaps", {}).get("finished_at") if by.get("gaps", {}).get("status") == "done" else None
     align_meta = read_json(os.path.join(files.work_dir(), "alignment.meta.json"))
     pd = files.parts_dir()
     cur_parts = parts_hash(pd) if os.path.isdir(pd) else None
@@ -125,8 +124,9 @@ def stage_table(files):
             continue
         r["stale"] = bool(r.get("stale"))
         stage_ts = r.get("started_at") or r.get("finished_at") or ""
-        if r["stage"] == "draft" and drafted_at and gaps_at and drafted_at < gaps_at:
-            r["stale"] = True
+        # A sweep that finishes after the draft does NOT make the draft out of date: what the sweep finds becomes gap
+        # review items that a person puts into the draft.  (Marking it stale here sent every automatic job, where the
+        # sweep always runs after the draft, back to "make the first draft again".)
         if drafted_at and r["stage"] in ("align", "recover", "speakers", "names", "build"):
             if stage_ts < drafted_at or (stage_ts == drafted_at and draft_idx > latest_idx.get(r["stage"], -1)):
                 r["stale"] = True
@@ -168,7 +168,7 @@ def readiness(files, by):
     body = pj.get("body_minutes") or [0, 9999]
     confirmed = not (body[0] == 0 and body[1] >= 9999)
     pd = files.parts_dir()
-    texts = [open(f, encoding="utf-8-sig").read() for f in glob.glob(os.path.join(pd, "part*.txt"))]
+    texts = [read_text(f) for f in glob.glob(os.path.join(pd, "part*.txt"))]
     has_parts = any(t.strip() for t in texts)
     # the voice check learns each voice from lines already labeled; a fresh draft is all U:
     structure = ("X", "B", "N", "P", "S", "SW", "WIT", "EO", "EA", "DEO", "DEA", "MARK", "+", "U", "//")
@@ -217,8 +217,11 @@ _FAILURES = [
      "The recording could not be read as audio. Check that the file plays on this PC, or export it again as WAV or MP3."),
     (r"MemoryError|out of memory|Not enough memory|std::bad_alloc",
      "This step ran out of memory. Close other programs and run it again."),
+    (r"Errno 28|No space left on device|not enough space on the disk|ENOSPC|disk is full",
+     "The disk is full. Free up space on this PC and run the step again."),
     (r"PermissionError|Access is denied|being used by another process",
-     "Windows would not let this step read or write a file. Close any program that has the file open and try again."),
+     "Windows would not let this step read or write a file. Close any program that has the file open "
+     "(OneDrive syncing can do this) and try again."),
     (r"FileNotFoundError|No such file or directory",
      "A file this step needs could not be found. Check that the recording is still in the job folder."),
     (r"ModuleNotFoundError|ImportError|DLL load failed",
@@ -239,6 +242,71 @@ def friendly_failure(tail):
     return "This step stopped unexpectedly. Run it again; if it fails again, open Technical details and send them along."
 
 
+STALLED_MSG = ("This step stopped making progress for %d minutes, so it was stopped. Run it again; if it stops again, "
+               "open Technical details and send them along.")
+BAD_OUTPUT_MSG = ("This step finished but did not leave a readable result, so nothing from it was used. Run it again; "
+                  "if it happens again, open Technical details and send them along.")
+
+
+# --------------------------------------------------------------------------- results a finished run must leave (M-5)
+def stage_outputs(files, stage):
+    """[(path, key or keys its readers need, or None for a list)] that a successful run of `stage` writes every time."""
+    r, w = files.review_dir(), files.work_dir()
+    return {"findcall": [(os.path.join(r, "findcall.json"), "candidates")],
+            "gaps": [(os.path.join(r, "gaps_out.json"), "gaps")],
+            "recover": [(os.path.join(r, "recover_out.json"), "clips")],
+            "align": [(os.path.join(w, "alignment.json"), None),
+                      (os.path.join(w, "alignment.meta.json"), "parts_sha256")],
+            "speakers": [(os.path.join(r, "speaker_audit.json"), ("items", "thresholds", "prints", "self_test"))]
+            }.get(stage, [])
+
+
+def check_outputs(files, stage, t0):
+    """None when the run left every result it must, written by THIS run and readable; else a reason for the log.
+    A stage that exits 0 but leaves an old file, a half-written file or garbage must never read as 'found nothing'."""
+    if stage == "transcribe":
+        p = _asr_cache(files.pipeline_job()["job_id"])
+        if not os.path.exists(p):
+            return "no recognizer output at %s" % p
+        try:
+            for ln in open(p, encoding="utf-8"):
+                if ln.strip():
+                    json.loads(ln)
+        except (ValueError, OSError) as e:
+            return "recognizer output unreadable: %s" % e
+        return None
+    for path, key in stage_outputs(files, stage):
+        if not os.path.exists(path):
+            return "missing result file %s" % os.path.basename(path)
+        if os.path.getmtime(path) < t0 - 2:
+            return "result file %s was not written by this run (it is left from an earlier one)" % os.path.basename(path)
+        try:
+            data = read_json(path)
+        except (ValueError, OSError) as e:
+            return "result file %s is not readable: %s" % (os.path.basename(path), e)
+        if key is None and not isinstance(data, list):
+            return "result file %s has the wrong shape" % os.path.basename(path)
+        keys = (key,) if isinstance(key, str) else (key or ())
+        missing = [k for k in keys if not isinstance(data, dict) or k not in data]
+        if missing:
+            return "result file %s is missing %s" % (os.path.basename(path), ", ".join(missing))
+    return None
+
+
+def quarantine_outputs(files, stage, t0):
+    """A failed or stopped run may have left half-written results; move the ones it wrote aside (name.incomplete) so
+    nothing downstream reads them as finished.  Older results are left as they were.  -> list of moved file names."""
+    moved = []
+    for path, _ in stage_outputs(files, stage):
+        try:
+            if os.path.exists(path) and os.path.getmtime(path) >= t0 - 1:
+                os.replace(path, path + ".incomplete")
+                moved.append(os.path.basename(path))
+        except OSError:
+            pass
+    return moved
+
+
 # --------------------------------------------------------------------------- retry and degrade (M-3)
 # A transcribe run that dies of out-of-memory or a model-load error is tried ONCE more with the next model size
 # down.  The pipeline resumes from its own checkpoint, so finished windows are kept.  A build whose PDF step
@@ -248,6 +316,8 @@ _SMALLER = {"large": "medium.en", "medium": "small.en", "small": "base.en"}
 _MEMORY = r"MemoryError|out of memory|Not enough memory|std::bad_alloc"
 _MODEL_LOAD = r"huggingface|Hugging Face|LocalEntryNotFoundError|Unable to open file|Error loading|could not load.*model"
 _PDF_FAILURE = r"soffice|LibreOffice|TimeoutExpired|timed out|convert-to|pdf"
+_LOCKED = r"WinError 32|being used by another process|WinError 33|locked a portion of the file"
+LOCK_RETRY_S = 10.0      # how long to wait before the one retry after a locked file (tests make it short)
 
 
 def smaller_model(name):
@@ -325,6 +395,11 @@ def plan_retry(stage, args, tail_text, job_id, attempt):
             return {"args": list(args) + ["--no-pdf"], "reason": "pdf_failed", "kind": "degraded",
                     "note": "The PDF could not be made, so only the Word file (.docx) was produced. "
                             "No PDF exists for this version; do not send one."}
+    if attempt == 1 and re.search(_LOCKED, tail_text, re.I):
+        # OneDrive (or an open Word window) often holds a file for a few seconds; wait, then try once more
+        return {"args": list(args), "reason": "file_locked", "kind": "retried", "wait_s": LOCK_RETRY_S,
+                "note": "A file was held by another program (often OneDrive syncing), so the step was tried again "
+                        "after a short wait."}
     return None
 
 
@@ -357,6 +432,7 @@ def run_file(files, folder, run_id, ext):
 
 
 POLL_S = 1.0      # how often a running stage is checked (tests make it short)
+STALL_S = 3600.0  # a run whose log and progress have not changed for this long is stopped as stalled (M-5)
 
 
 class Runner:
@@ -370,6 +446,7 @@ class Runner:
         self.current = None
         self.proc = None
         self._cancel = set()
+        self._stalled = set()
         self.t = threading.Thread(target=self._loop, daemon=True)
         self.t.start()
 
@@ -418,7 +495,7 @@ class Runner:
             item = self.q.get()
             try:
                 self._run(*item)
-            except Exception as e:  # never let the worker die
+            except (Exception, SystemExit) as e:  # never let the worker die (a SystemExit would end the thread)
                 self.publish({"type": "engine_error", "message": repr(e)})
                 # a run that failed before it started must not stay "queued" forever
                 try:
@@ -464,13 +541,28 @@ class Runner:
             append_jsonl(files.stages, rec)
             self.publish({"type": "stage_started", "job_id": job_id, "stage": stage, "run_id": run_id})
             last = None
+            seen, changed_at = None, time.time()
             while self.proc.poll() is None:
                 time.sleep(POLL_S)
-                p = read_json(prog) if os.path.exists(prog) else None
+                try:
+                    p = read_json(prog) if os.path.exists(prog) else None
+                except (ValueError, OSError):
+                    p = None                                   # caught mid-write; read it next time
                 if p and p != last:
                     last = p
                     self.publish({"type": "stage_progress", "job_id": job_id, "stage": stage, "run_id": run_id,
                                   "progress": p, "eta_s": eta(p, {"started_ts": t0})})
+                try:
+                    sig = (os.path.getsize(log), json.dumps(p, sort_keys=True) if p else None)
+                except OSError:
+                    sig = seen
+                if sig != seen:
+                    seen, changed_at = sig, time.time()
+                elif time.time() - changed_at > STALL_S and self.proc.poll() is None:
+                    self._stalled.add(run_id)                  # nothing written for too long: a hang, not slow work
+                    lf.write("\n--- stopped: no output or progress for %d s ---\n" % STALL_S)
+                    lf.flush()
+                    self.proc.terminate()
             code = self.proc.returncode
         tail = open(log, encoding="utf-8", errors="replace").read().splitlines()[-12:]
         return code, tail
@@ -497,6 +589,10 @@ class Runner:
                 env["CRP_PIPELINE_DIR"] = self.s.pipeline_dir
             else:
                 cmd = [self.s.pipeline_python, self.s.crp, job_path] + args
+            fault = faults.take(stage)                        # test mode only (M-5); None in normal use
+            if fault:
+                outs = stage_outputs(files, stage)
+                cmd = faults.command(self.s.pipeline_python, fault, outs[0][0] if outs else None)
             if attempt == 1 and stage in _PRE:
                 try:
                     pre = _PRE[stage](job_path, self.s)
@@ -514,13 +610,15 @@ class Runner:
                     skipped_pre = True
                     break
             code, tail = self._exec(cmd, env, log, files, job_id, stage, run_id, prog, t0, ih, attempt, plan)
-            if code == 0 or run_id in self._cancel:
+            if code == 0 or run_id in self._cancel or run_id in self._stalled:
                 break
             plan = plan_retry(stage, args, "\n".join(tail) + "\n" + _log_tail_text(log), job_id, attempt)
             if not plan:
                 break
             retries.append(plan)
             args, attempt = plan["args"], attempt + 1
+            if plan.get("wait_s"):
+                time.sleep(plan["wait_s"])
             append_jsonl(files.stages, {"run_id": run_id, "retried": True, "attempts": attempt,
                                         "retry": {k: v for k, v in plan.items() if k != "args"}})
             audit.log(files, job_id, "stage_retry", reviewer=run_by, stage=stage, run_id=run_id, attempt=attempt,
@@ -534,8 +632,19 @@ class Runner:
                 with open(log, "a", encoding="utf-8") as lf:
                     lf.write("\ncould not finish this step:\n" + traceback.format_exc())
                 code, tail = 1, [str(ex)]
+        bad_output = None
+        if code == 0 and not skipped_pre and run_id not in self._cancel:
+            bad_output = check_outputs(files, stage, t0)
+            if bad_output:
+                with open(log, "a", encoding="utf-8") as lf:
+                    lf.write("\nthe step exited normally but its result cannot be used: %s\n" % bad_output)
+                code = 1
         self.current, self.proc = None, None
         status = "cancelled" if run_id in self._cancel else ("done" if code == 0 else "failed")
+        moved = quarantine_outputs(files, stage, t0) if status != "done" else []
+        if moved:
+            with open(log, "a", encoding="utf-8") as lf:
+                lf.write("\nresult files this run left were set aside as incomplete: %s\n" % ", ".join(moved))
         fin = {"run_id": run_id, "status": status, "finished_at": now_iso(), "exit": code,
                "duration_s": round(time.time() - t0, 1), "output_sha256": input_hash(files),
                "parts_sha256": parts_hash(files.parts_dir()) if os.path.isdir(files.parts_dir()) else None}
@@ -545,10 +654,18 @@ class Runner:
             if status == "done" and last["kind"] == "degraded":
                 fin["degraded"] = {"what": "pdf", "note": last["note"]}
         if status == "failed":
-            fin["error_summary"] = friendly_failure(tail)          # what the app shows
-            if retries:
+            if run_id in self._stalled:
+                fin["error_summary"] = STALLED_MSG % max(1, round(STALL_S / 60))
+            elif bad_output:
+                fin["error_summary"] = BAD_OUTPUT_MSG
+            else:
+                fin["error_summary"] = friendly_failure(tail)      # what the app shows
+            if moved:
+                fin["set_aside"] = moved
+            if retries and not bad_output and run_id not in self._stalled:
                 fin["error_summary"] += " It was already tried again (%s) and failed the same way." % (
-                    "with a smaller model" if stage == "transcribe" else "once more")
+                    "with a smaller model" if retries[-1].get("reason") in ("out_of_memory", "model_load")
+                    else "once more")
             fin["error_tail"] = [fin["error_summary"]]
             fin["error_log"] = os.path.relpath(log, files.dir)     # the full traceback is in this file
         append_jsonl(files.stages, fin)

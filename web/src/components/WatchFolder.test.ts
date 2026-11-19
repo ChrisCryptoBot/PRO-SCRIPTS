@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, folderLabel } from './WatchFolder';
+import { ago, folderLabel, needsAttention } from './WatchFolder';
 
 describe('watch folder helpers', () => {
   const now = Date.parse('2026-11-17T12:00:00Z');
@@ -15,5 +15,23 @@ describe('watch folder helpers', () => {
     expect(folderLabel('C:\\Reporting\\Inbox')).toBe('Inbox');
     expect(folderLabel('/home/x/inbox/')).toBe('inbox');
     expect(folderLabel('')).toBe('');
+  });
+});
+
+describe('needsAttention', () => {
+  const ev = (status: string, file: string) =>
+    ({ at: '2026-01-05T09:00:00', status, file, message: file, job_id: null }) as never;
+  it('lists failures and held parts of one hearing, not routine events', () => {
+    const got = needsAttention([
+      ev('imported', 'a.wav'),
+      ev('held', 'Stone_part2.wav'),
+      ev('duplicate', 'b.wav'),
+      ev('failed', 'c.wav'),
+      ev('ignored', 'notes.txt'),
+    ]);
+    expect(got.map((e) => e.file)).toEqual(['Stone_part2.wav', 'c.wav']);
+  });
+  it('shows at most three', () => {
+    expect(needsAttention([1, 2, 3, 4].map((n) => ev('held', `p${n}.wav`)))).toHaveLength(3);
   });
 });

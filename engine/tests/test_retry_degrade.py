@@ -36,6 +36,11 @@ if mode == "pdf_once" and n == 1:
     sys.stderr.write("subprocess.TimeoutExpired: soffice timed out\n"); sys.exit(1)
 if mode == "build_checks_fail":
     sys.stderr.write("CHECK: paragraph count 7 is not a multiple of 25\n"); sys.exit(1)
+if stage == "transcribe":          # a real pass always leaves the recognizer output (the engine checks it, M-5)
+    jid = json.load(open(argv[0], encoding="utf-8-sig"))["job_id"]
+    d = os.path.join(os.path.expanduser("~"), ".court-pipeline", "cache", jid)
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, "asr_main.jsonl"), "a").close()
 print("DONE", stage)
 '''
 

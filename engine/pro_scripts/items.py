@@ -258,22 +258,122 @@ def record_item(files):
     from .drafts import _asr_segments
     segs = _asr_segments(files.pipeline_job())
     c = [refine_candidate(x, segs) for x in f["candidates"]]
-    return [{"kind": "record", "key": "rec|findcall", "line_id": None, "line_raw": None,
-             "evidence": {"starts": sorted([x for x in c if x["kind"] == "start"], key=lambda x: -x["score"]),
-                          "ends": sorted([x for x in c if x["kind"] == "end"], key=lambda x: -x["score"])},
-             "proposal": _record_proposal(c)}]
+    st = record_structure(c)
+    ev = {"starts": sorted([x for x in c if x["kind"] == "start"], key=lambda x: -x["score"]),
+          "ends": sorted([x for x in c if x["kind"] == "end"], key=lambda x: -x["score"])}
+    for k in ("problem", "choices", "other_calls"):
+        if st.get(k):
+            ev[k] = st[k]
+    it = {"kind": "record", "key": "rec|findcall", "line_id": None, "line_raw": None, "evidence": ev,
+          "proposal": st["proposal"]}
+    if st.get("notice"):
+        it["notice"] = st["notice"]
+    return [it]
+
+
+# --------------------------------------------------------------------------- record structure (M-7)
+# A call is "ours" when the recognizer heard this job's cause number or defendant's name in it (findcall marks that).
+# Recognizer segments split one call into pieces; candidates this close together are one call.
+CALL_GAP_S = 20.0
+# Only clear case-call wording counts: "the State calls its first witness" and a later mention of the cause number
+# are not calls of a case.
+_CALL_PHRASE = re.compile(r"\bnext\s+(?:matter|case)\b|\bthis\s+matter\b|\bcall(?:s|ed|ing)?\s+(?:the\s+)?case\b|"
+                          r"\bcalling\s+(?:cause|number|the\s+matter)\b", re.I)
+_CASE_ID = re.compile(r"\d{3,}|\bversus\b|\bvs?\.(?=\s)", re.I)
+
+
+def _mmss(t):
+    t = int(round(t or 0))
+    return "%d:%02d:%02d" % (t // 3600, t % 3600 // 60, t % 60) if t >= 3600 else "%d:%02d" % (t // 60, t % 60)
+
+
+def _calls(starts):
+    groups = []
+    for x in sorted(starts, key=lambda x: x["time"]):
+        if groups and x["time"] - groups[-1][-1]["time"] <= CALL_GAP_S:
+            groups[-1].append(x)
+        else:
+            groups.append([x])
+    calls = []
+    for g in groups:
+        best = max(g, key=lambda x: (x["score"], -x["time"]))
+        ours = any(m.get("cause_match") or m.get("name_match") for m in g)
+        phrased = any(_CALL_PHRASE.search(m.get("text") or "") for m in g)
+        other = (not ours) and any(_CALL_PHRASE.search(m.get("text") or "") and _CASE_ID.search(m.get("text") or "")
+                                   for m in g)
+        calls.append({"time": best["time"], "start": best.get("start_at", best["time"]), "text": best.get("text_at")
+                      or best.get("text"), "score": best["score"], "ours": ours, "phrased": phrased,
+                      "other_case": other})
+    return calls
+
+
+def _choice(k):
+    return {"start": k["start"], "at": _mmss(k["start"]), "text": (k["text"] or "")[:160], "this_case": k["ours"]}
+
+
+def record_structure(c):
+    """Where the record starts and ends, and what about the recording a person must decide (M-7, standard 1).
+
+    -> {"proposal": {op, start, end} | None, "problem": None | "no_call" | "called_twice" | "ambiguous",
+        "notice": one plain sentence or None, "choices": [...], "other_calls": [...]}
+    The machine proposes only when there is one clear answer.  Never silently picks between two calls of this case,
+    never runs the record on into another case without saying so, and never guesses a start that was not heard."""
+    starts = [x for x in c if x["kind"] == "start"]
+    ends = [x for x in c if x["kind"] == "end"]
+    calls = _calls(starts)
+    out = {"proposal": None, "problem": None, "notice": None, "choices": [], "other_calls": []}
+    if not calls:
+        out.update(problem="no_call", notice="No case call was found in this recording. Listen for where the Court "
+                                             "calls this case and mark the record start, or check that this is the "
+                                             "right recording.")
+        return out
+    ours = [k for k in calls if k["ours"]]
+    ours_called = [k for k in ours if k["phrased"]]
+    phrased = [k for k in calls if k["phrased"]]
+    if len(ours_called) >= 2:
+        out.update(problem="called_twice", choices=[_choice(k) for k in ours_called],
+                   notice="This case is called more than once (at %s). Listen to each and choose where the record "
+                          "starts." % " and ".join(_mmss(k["start"]) for k in ours_called))
+        return out
+    if not ours and len(phrased) >= 2:
+        out.update(problem="ambiguous", choices=[_choice(k) for k in phrased],
+                   notice="More than one case call was heard (at %s) and none could be matched to this job's cause "
+                          "number or name. Choose where this case's record starts." % " and ".join(
+                              _mmss(k["start"]) for k in phrased))
+        return out
+    # one clear call of this case; else the strongest mention of it; else the one call heard; else the best guess
+    if ours_called:
+        chosen = ours_called[0]
+    elif ours:
+        chosen = max(ours, key=lambda k: (k["score"], -k["time"]))
+    elif phrased:
+        chosen = phrased[0]
+    else:
+        chosen = max(calls, key=lambda k: (k["score"], -k["time"]))
+    others = [k for k in calls if k is not chosen and k["other_case"]]
+    after = [k for k in others if k["time"] > chosen["time"]]
+    limit = after[0] if after else None
+    pool = [x for x in ends if x["time"] > chosen["time"] and (limit is None or x["time"] < limit["time"])]
+    e = max(pool, key=lambda x: (x["score"], x["time"])) if pool else None
+    end = e.get("end_at", e["end_time"]) if e else None
+    notes = []
+    if limit is not None:
+        if end is None:
+            end = round(max(chosen["start"] + 1, limit["start"] - 0.5), 2)
+        notes.append("Another case is called at %s, so the record is proposed to end before it." % _mmss(limit["start"]))
+    before = [k for k in others if k["time"] < chosen["time"]]
+    if before:
+        notes.append("Another case is called earlier (at %s); the record starts at this case's call."
+                     % _mmss(before[-1]["start"]))
+    out["other_calls"] = [_choice(k) for k in others]
+    out["proposal"] = {"op": "record", "start": chosen["start"], "end": end}
+    out["notice"] = " ".join(notes) or None
+    return out
 
 
 def _record_proposal(c):
-    st = [x for x in c if x["kind"] == "start"]
-    en = [x for x in c if x["kind"] == "end"]
-    if not st:
-        return None
-    s = max(st, key=lambda x: (x["score"], -x["time"]))
-    after = [x for x in en if x["time"] > s["time"]]
-    e = max(after, key=lambda x: (x["score"], x["time"])) if after else None
-    return {"op": "record", "start": s.get("start_at", s["time"]),
-            "end": (e.get("end_at", e["end_time"]) if e else None)}
+    """Kept for callers that want the proposal only."""
+    return record_structure(c)["proposal"]
 
 
 # --------------------------------------------------------------------------- the item file
@@ -311,6 +411,8 @@ def enrich(it):
             e = prop.get("end")
             if s is not None:
                 it["summary"] = "Record bounds: %.1fs%s" % (s, (" - %.1fs" % e) if e is not None else "")
+            elif it.get("notice"):
+                it["summary"] = "Choose where the record starts"
             else:
                 it["summary"] = "Confirm record start and end"
         else:

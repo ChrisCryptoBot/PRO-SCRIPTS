@@ -667,6 +667,10 @@ def decide(job_path, item_id, action, who, edit_text=None, note=None, confirm_pr
             p = dict(it["proposal"] or {})
             if action == "edit":
                 p.update(edit_text or {})
+            elif p.get("start") is None:
+                # M-7: no single start was proposed (the case is called twice, no call was heard, ...); a person chooses
+                raise Conflict(it.get("notice") or "There is no proposed record start to accept. Choose where the "
+                                                   "record starts and enter it.")
             res = set_record(job_path, p.get("start"), p.get("end"), who, item_id=item_id)
         status = {"accept": "accepted", "edit": "edited", "reject": "rejected", "keep": "kept"}[action]
         items_mod.mark_decided(files, item_id, status, who, {"action": action, "value": edit_text})

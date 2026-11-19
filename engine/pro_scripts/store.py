@@ -14,8 +14,21 @@ import json
 import os
 import tempfile
 import threading
+import time
 
 _lock = threading.RLock()
+
+
+def _retry_in_use(fn, tries=40, wait=0.05):
+    """Windows refuses to open a file for the instant another thread is replacing it (and OneDrive or an antivirus
+    can hold one briefly).  Try again for up to ~2 s before giving up loudly."""
+    for i in range(tries):
+        try:
+            return fn()
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(wait)
 
 
 def now_iso():
@@ -32,7 +45,7 @@ def atomic_write_text(path, text):
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        _retry_in_use(lambda: os.replace(tmp, path))
     except BaseException:
         if os.path.exists(tmp):
             os.remove(tmp)
@@ -43,10 +56,22 @@ def write_json(path, obj):
     atomic_write_text(path, json.dumps(obj, indent=1, ensure_ascii=False) + "\n")
 
 
+def read_text(path, encoding="utf-8-sig"):
+    """Whole file as text, retrying the moment Windows refuses it because another thread is replacing it."""
+    def _read():
+        with open(path, encoding=encoding) as f:
+            return f.read()
+    return _retry_in_use(_read)
+
+
 def read_json(path, default=None):
     if not os.path.exists(path):
         return default
-    return json.load(open(path, encoding="utf-8-sig"))
+
+    def _read():
+        with open(path, encoding="utf-8-sig") as f:
+            return json.load(f)
+    return _retry_in_use(_read)
 
 
 def append_jsonl(path, obj):

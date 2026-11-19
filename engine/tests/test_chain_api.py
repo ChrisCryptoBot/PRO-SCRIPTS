@@ -15,6 +15,12 @@ def rig(tmp_path, sample_job, monkeypatch):
     sp = tmp_path / "settings.json"
     sp.write_text(json.dumps(s))
     monkeypatch.setenv("PRO_SCRIPTS_SETTINGS", str(sp))
+    # the job has been transcribed: its first-pass cache exists (in this test's own home folder, never the real one)
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    cdir = tmp_path / "home" / ".court-pipeline" / "cache" / "fixture_doe_2025-07-10_bond"
+    cdir.mkdir(parents=True)
+    (cdir / "asr_main.jsonl").write_text("{}" + chr(10))
     import pro_scripts.app as appmod
     appmod = importlib.reload(appmod)
     queued = []

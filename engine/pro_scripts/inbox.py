@@ -8,6 +8,8 @@ Rules it keeps (fail closed and loud):
     inbox log; it never becomes a job that fails later;
   - the inbox itself is never written to or deleted from.  The only exception is a setting the person turns on
     (`watch_move_processed`), which moves finished files into an `_processed` subfolder;
+  - a recording split into numbered parts ("Part 1", "Part 2", "2 of 3") is held, never made into a job per part
+    and never joined by guesswork: a person joins the parts in order into one file and drops that in (M-7);
   - every event is one plain sentence in `inbox_log.jsonl` (in the workspace data folder), and a job made here is
     marked in its own audit log.
 Case details are read from the file and folder names where possible; whatever is not there is left blank.
@@ -36,6 +38,52 @@ WHO = "VeriKat Inbox"
 PROCESSED = "_processed"
 HEARING_WORDS = ("hearing", "motion", "deposition", "trial", "arraignment", "bond", "sentencing", "plea", "docket",
                  "conference", "revocation", "pretrial", "pre-trial", "status")
+
+
+# --------------------------------------------------------------------------- one hearing in several files (M-7)
+_PART = re.compile(r"(?:^|[\s._-])(?:part|pt|disc|tape|side)[\s._-]*(\d{1,2})(?!\d)", re.I)
+_OF = re.compile(r"(?:^|[\s._(-])(\d{1,2})[\s._-]*of[\s._-]*(\d{1,2})(?!\d)", re.I)
+
+
+def part_of(name):
+    """('stem without the part marker', part number, total or None) when a file name says it is one part of a
+    recording, else None.  'Stone_hearing_part2.mp3' -> ('stone_hearing', 2, None)."""
+    stem = os.path.splitext(os.path.basename(name))[0]
+    m = _OF.search(stem)
+    if m and int(m.group(2)) > 1:
+        return (re.sub(r"[\s._-]+", " ", stem[:m.start()] + stem[m.end():]).strip().lower(), int(m.group(1)),
+                int(m.group(2)))
+    m = _PART.search(stem)
+    if m:
+        return re.sub(r"[\s._-]+", " ", stem[:m.start()] + stem[m.end():]).strip().lower(), int(m.group(1)), None
+    return None
+
+
+def held_part(path):
+    """A plain sentence when `path` is part of a recording split into several files, else None.  Part 1 on its own
+    (no other parts beside it, no "of N") is treated as a whole recording."""
+    me = part_of(path)
+    if not me:
+        return None
+    stem, n, total = me
+    folder = os.path.dirname(path)
+    others = []
+    try:
+        for e in os.scandir(folder):
+            if e.path == path or not e.name.lower().endswith(AUDIO_EXT):
+                continue
+            o = part_of(e.name)
+            if o and o[0] == stem and o[1] != n:
+                others.append(e.name)
+    except OSError:
+        pass
+    if not others and not total and n == 1:
+        return None
+    name = os.path.basename(path)
+    with_ = (" (with %s)" % ", ".join(sorted(others)[:4])) if others else ""
+    return ("%s looks like part %d%s of one hearing recorded in several files%s, so no job was made. One job holds "
+            "one recording: join the parts in order into one file and drop that in." % (
+                name, n, (" of %d" % total) if total else "", with_))
 
 
 # --------------------------------------------------------------------------- reading the file name
@@ -277,6 +325,11 @@ class Inbox:
         except OSError:
             return 0                                                     # still locked by whatever is copying it
         if sig[0] <= 0:
+            return 0
+        held = held_part(path)
+        if held:
+            self._done[path] = sig
+            self._event("held", name, held)
             return 0
         ok, why = readable_as_audio(path)
         if not ok:

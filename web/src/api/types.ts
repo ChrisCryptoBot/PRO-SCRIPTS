@@ -300,6 +300,8 @@ export interface ReviewItem {
   strong?: boolean;
   proposal?: Record<string, unknown> | null;
   evidence?: Record<string, unknown> | null;
+  /** M-7: one plain sentence about the recording a person must act on (record items: case called twice, ...). */
+  notice?: string | null;
   decided_at?: string | null;
   decided_by?: string | null;
   decision?: Record<string, unknown> | null;
@@ -508,7 +510,7 @@ export interface ExpectedNamesResponse {
 
 export interface InboxEvent {
   at: string;
-  status: 'imported' | 'ignored' | 'failed' | 'duplicate';
+  status: 'imported' | 'ignored' | 'failed' | 'duplicate' | 'held';
   file: string;
   message: string;
   job_id?: string | null;

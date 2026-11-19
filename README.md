@@ -13,6 +13,7 @@ Court and deposition audio → finished, certificate-ready Texas UFM transcripts
 | `tools/verify_reference.py` | Pipeline regression check against a real reference job, **without writing to it**; prints counts and a hash only |
 | `tools/make_synthetic_hearing.py` | Makes a fictional 2-minute hearing with Windows text-to-speech |
 | `tools/e2e_synthetic.py` | Drives that hearing through the whole API, import → deliver |
+| `tools/gold_eval.py` | Gold-set harness (accuracy, M-8): runs the chain on each gold hearing in an isolated engine, scores the machine draft against the verified transcript, logs the run, exits 1 when a release-target measure got worse. The gold folder is a path argument and stays outside the repo |
 
 ## Running (Windows)
 
@@ -30,6 +31,13 @@ Pipeline regression check (run before and after any change to the pipeline or bu
 
 ```bash
 ~/.court-pipeline/venv/Scripts/python.exe tools/verify_reference.py
+```
+
+Accuracy regression check (run after any change to the pipeline, a model, a threshold or a filter; exit 0 = nothing gated got worse):
+
+```bash
+~/.court-pipeline/venv/Scripts/python.exe tools/make_synthetic_hearing.py --gold ~/.court-pipeline/gold/synthetic   # once
+~/.court-pipeline/app-venv/Scripts/python.exe tools/gold_eval.py ~/.court-pipeline/gold/synthetic
 ```
 
 ## Starting everything (Windows)

@@ -746,7 +746,15 @@ export const NewJobModal: React.FC<NewJobModalProps> = ({
               onDrop={(e) => {
                 e.preventDefault();
                 setAudioDragOver(false);
-                const f = e.dataTransfer.files?.[0];
+                const dropped = e.dataTransfer.files;
+                if (dropped && dropped.length > 1) {
+                  // M-7: never keep one and silently drop the rest
+                  setErr(
+                    `You dropped ${dropped.length} files. One job holds one recording: if they are parts of the same hearing, join them in order into one file first, or make a job for each.`
+                  );
+                  return;
+                }
+                const f = dropped?.[0];
                 if (f) handleSelectAudio(f);
               }}
             >

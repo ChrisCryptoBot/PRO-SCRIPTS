@@ -533,11 +533,12 @@ export const api = {
     );
   },
 
-  async uploadAudio(jobId: string, file: File, who = getReviewer()) {
+  /** replace: swap out a recording the job already has (the engine refuses a second recording otherwise, M-7). */
+  async uploadAudio(jobId: string, file: File, who = getReviewer(), replace = false) {
     const res = await fetch(
       `/api/jobs/${encodeURIComponent(jobId)}/audio?filename=${encodeURIComponent(
         file.name
-      )}&who=${encodeURIComponent(who)}`,
+      )}&who=${encodeURIComponent(who)}${replace ? '&replace=true' : ''}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream' },

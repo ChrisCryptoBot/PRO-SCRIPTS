@@ -2,8 +2,18 @@
 import json
 import os
 import shutil
+
+import pytest
+
 from pro_scripts import audit, chain, jobs, stages
 from pro_scripts.store import JobFiles, append_jsonl, now_iso, read_json, write_json
+
+
+@pytest.fixture(autouse=True)
+def _own_home(tmp_path, monkeypatch):
+    """The first-pass cache lives under ~/.court-pipeline; keep this file's fake one out of the real home folder."""
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
 
 def _save_run(files, stage, run_id, status, run_by="VeriKat Auto", error_summary=None, stale=False):

@@ -130,11 +130,18 @@ def _on_finished(job_path, stage, run_id, status):
                 BROKER.publish({"type": "engine_error", "message": "Auto-draft failed: %s" % e})
 
     if status == "done":
-        data = items_mod.refresh(job_path)
-        c = items_mod.counts(data)
-        BROKER.publish({"type": "items_refreshed", "job_id": job_id, "counts": c})
-        if stage == "findcall" and c["record"]:
-            BROKER.publish({"type": "needs_input", "job_id": job_id, "what": "Confirm record start and end"})
+        # a review list that cannot be rebuilt must not also stop the chain where it stands (that would leave the job
+        # saying "X is next" with nothing running); the error is published and the next refresh tries again
+        try:
+            data = items_mod.refresh(job_path)
+            c = items_mod.counts(data)
+            BROKER.publish({"type": "items_refreshed", "job_id": job_id, "counts": c})
+            if stage == "findcall" and c["record"]:
+                BROKER.publish({"type": "needs_input", "job_id": job_id, "what": "Confirm record start and end"})
+        except Exception as e:
+            logging.getLogger("pro_scripts").exception("review items could not be refreshed after %s", stage)
+            BROKER.publish({"type": "engine_error", "message": "The review list could not be updated after %s: %s"
+                                                               % (stage, e)})
 
     rec = read_json(files.record, {})
     if rec.get("auto_pipeline") and status == "done":
@@ -697,7 +704,8 @@ AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".mp4", ".ogg", ".flac", ".webm", ".
 
 
 @app.post("/api/jobs/{job_id}/audio")
-async def upload_audio(job_id: str, request: Request, filename: str = "hearing.wav", who: str = "Reviewer"):
+async def upload_audio(job_id: str, request: Request, filename: str = "hearing.wav", who: str = "Reviewer",
+                       replace: bool = False):
     need_who(who)
     p = jp(job_id)
     files = JobFiles(p)
@@ -708,6 +716,12 @@ async def upload_audio(job_id: str, request: Request, filename: str = "hearing.w
     if os.path.splitext(safe_name)[1].lower() not in AUDIO_EXTENSIONS:
         raise HTTPException(400, "unsupported recording type %r (use %s)" % (
             os.path.splitext(safe_name)[1] or "no extension", ", ".join(sorted(AUDIO_EXTENSIONS))))
+    cur = pj.get("audio")
+    if cur and os.path.exists(cur) and not replace:
+        # M-7: one job holds one recording; a second file is never joined or swapped in without a person saying so
+        raise Conflict("This job already has a recording (%s). If the new file is another part of the same hearing, "
+                       "join the parts in order into one file first, or make a separate job for it; to swap the "
+                       "recording, choose Replace." % os.path.basename(cur))
     dst = os.path.join(adir, safe_name)
     total = 0
     with open(dst, "wb") as f:
