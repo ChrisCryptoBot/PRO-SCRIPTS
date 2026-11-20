@@ -107,6 +107,15 @@ def test_a_word_written_where_the_audio_is_truly_inaudible_is_a_false_negative()
     assert s["inaudible_false_negatives"] == 1 and s["ref_inaudibles"] == 1
 
 
+def test_a_word_written_over_inaudible_audio_passes_only_when_a_person_is_sent_to_it():
+    flag = {"id": "INA-001", "kind": "inaudible", "line_id": "p:1"}
+    s = gold.score("M: (inaudible) docket.", [L("p:1", "M", "Morning docket.", 1.0, 3.0)], [flag], smap=SMAP)
+    assert s["inaudible_written_over"] == 1 and s["inaudible_false_negatives"] == 0     # flagged: a person decides
+    other = {"id": "GAP-001", "kind": "gap", "line_id": "p:9", "clip": [40, 45]}
+    s = gold.score("M: (inaudible) docket.", [L("p:1", "M", "Morning docket.", 1.0, 3.0)], [other], smap=SMAP)
+    assert s["inaudible_false_negatives"] == 1                                         # a flag elsewhere does not count
+
+
 # --------------------------------------------------------------------------- names and speakers
 def test_name_accuracy_before_and_after_the_machines_spelling_proposals():
     lines = [L("p:1", "U", "Marisol Rays for the State.")]
@@ -151,3 +160,9 @@ def test_a_worse_gated_measure_is_a_regression_and_a_better_one_is_not():
     assert gold.regressions(after, after) == []
     assert [x["metric"] for x in gold.regressions({"undetected_omissions": 0}, {"undetected_omissions": 1})] == [
         "undetected_omissions"]
+
+
+def test_a_speaker_relabel_on_the_line_does_not_excuse_a_word_written_over_inaudible_audio():
+    spk = {"id": "SPK-001", "kind": "speaker", "line_id": "p:1", "proposal": {"code": "M"}}
+    s = gold.score("M: (inaudible) docket.", [L("p:1", "M", "Morning docket.", 1.0, 3.0)], [spk], smap=SMAP)
+    assert s["inaudible_false_negatives"] == 1

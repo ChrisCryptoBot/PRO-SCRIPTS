@@ -71,7 +71,10 @@ def read_json(path, default=None):
     def _read():
         with open(path, encoding="utf-8-sig") as f:
             return json.load(f)
-    return _retry_in_use(_read)
+    try:
+        return _retry_in_use(_read)
+    except FileNotFoundError:
+        return default                   # moved or replaced between the check and the open: as if it were not there
 
 
 def append_jsonl(path, obj):

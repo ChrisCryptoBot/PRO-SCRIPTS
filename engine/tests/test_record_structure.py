@@ -190,3 +190,64 @@ def test_part_names_are_read_carefully():
     assert inbox.part_of("tape 2 of 3.wav")[1:] == (2, 3)
     for n in ("2026-01-05_Stone_Bond_Hearing.mp3", "hearing (1).wav", "apartment 4.wav", "Court 1 of 1.wav"):
         assert inbox.part_of(n) is None, n
+
+
+# --------------------------------------------------------------------------- the cause number read with no call words
+def cause_only(t, text, name=False):
+    c = cand("start", t, text, cause=True, name=name, score=1 + (1 if name else 0))
+    c["cause_only"] = True
+    return c
+
+
+def test_a_bare_cause_number_with_the_defendants_name_is_the_call():
+    r = items.record_structure([cause_only(96, "99017B, Avery Stone.", name=True)])
+    assert r["problem"] is None and r["proposal"]["start"] == 96
+
+
+def test_a_later_mention_of_the_number_does_not_split_a_bare_call():
+    r = items.record_structure([cause_only(96, "99017B, Avery Stone.", name=True),
+                                cause_only(1400, "the order in 99017B is signed")])
+    assert r["problem"] is None and r["proposal"]["start"] == 96
+
+
+def test_a_bare_number_never_outranks_a_worded_call():
+    r = items.record_structure([cause_only(40, "99017B is on the list", name=False),
+                                cand("start", 300, CALL, cause=True, name=True)])
+    assert r["problem"] is None and r["proposal"]["start"] == 300
+
+
+def test_two_bare_calls_with_the_name_are_still_the_persons_choice():
+    r = items.record_structure([cause_only(96, "99017B, Avery Stone.", name=True),
+                                cause_only(1400, "99017B, Avery Stone, again.", name=True)])
+    assert r["problem"] == "called_twice" and r["proposal"] is None
+
+
+def test_a_lone_okay_just_before_a_bare_call_starts_the_record():
+    segs = [{"t": 60.0, "e": 62.0, "text": "My connection keeps dropping.", "words": []},
+            {"t": 93.8, "e": 94.0, "text": "Okay.", "words": []},
+            {"t": 96.4, "e": 98.0, "text": "99017B, Avery Stone.", "words": []}]
+    c = cause_only(96.4, "99017B, Avery Stone.", name=True)
+    assert items.refine_candidate(c, segs)["start_at"] == 93.55
+    far = [dict(segs[1], t=90.0, e=90.2), segs[2]]                    # more than 3 s before: not part of the call
+    assert items.refine_candidate(c, far).get("start_at") is None
+    talk = [dict(segs[1], text="Okay, let me find it."), segs[2]]      # not a lone lead-in
+    assert items.refine_candidate(c, talk).get("start_at") is None
+
+
+def test_accepting_a_start_with_no_end_keeps_the_drafts_end_and_does_not_ask_for_a_redraft(sample_job, tmp_path, monkeypatch):
+    """The record search heard the call but no recess; the automatic draft ran from the call to the end of the
+    recording.  Accepting the proposal must confirm that same window (an open end read as a changed window)."""
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    files = JobFiles(sample_job)
+    pj = files.pipeline_job()
+    pj["body_minutes"] = [round(96.4 / 60, 4), 12.0]            # what the automatic draft set: call -> end of recording
+    write_json(sample_job, pj)
+    _findcall(files, [cause_only(96.4, "99017B, Avery Stone.", name=True)])
+    items.refresh(sample_job)
+    rec = next(i for i in items.load(files)["items"] if i["kind"] == "record")
+    assert rec["proposal"]["end"] is None
+    res = jobs.decide(sample_job, rec["id"], "accept", WHO)
+    assert res["applied"] is False                               # nothing changed: the window the draft used
+    assert files.pipeline_job()["body_minutes"] == [round(96.4 / 60, 4), 12.0]
+    assert jobs.record_decided(files)

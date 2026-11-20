@@ -351,6 +351,8 @@ def _voice_print_problem(meta):
         return "failed", "speaker check finished but its results are missing - re-run required"
     st = meta.get("self_test") or {}
     total, ok = int(st.get("total") or 0), int(st.get("ok") or 0)
+    if meta.get("single_print"):
+        return "flagged", "not voice-checked - only one speaker's voice could be learned, so there is nothing to compare"
     if meta.get("no_prints") or total == 0 or not meta.get("prints"):
         return "flagged", "not voice-checked - too little labeled speech to make a voice print"
     if ok / total <= MIN_SELF_TEST:
@@ -705,6 +707,13 @@ def decide(job_path, item_id, action, who, edit_text=None, note=None, confirm_pr
                 # M-7: no single start was proposed (the case is called twice, no call was heard, ...); a person chooses
                 raise Conflict(it.get("notice") or "There is no proposed record start to accept. Choose where the "
                                                    "record starts and enter it.")
+            if action == "accept" and p.get("end") is None:
+                # no end was heard (no "recess"): the automatic draft already runs from this start to the end of the
+                # recording; accepting the proposal keeps that end instead of an open one, which would read as a
+                # changed window and send the job back to "make the first draft again"
+                body = files.pipeline_job().get("body_minutes") or [0, 9999]
+                if body[1] < 9999 and abs(body[0] * 60 - float(p["start"])) < 0.5:
+                    p["end"] = body[1] * 60
             res = set_record(job_path, p.get("start"), p.get("end"), who, item_id=item_id)
         status = {"accept": "accepted", "edit": "edited", "reject": "rejected", "keep": "kept"}[action]
         items_mod.mark_decided(files, item_id, status, who, {"action": action, "value": edit_text})

@@ -190,3 +190,29 @@ def test_two_name_fixes_on_one_line_both_apply():
              {"kind": "name", "line_id": "p:1", "proposal": {"text": "Marisol Rays and Dale Whitcomb for the State."}}]
     out = gold.apply_checks([line], fixes)
     assert out[0]["text"] == "Marisol Reyes and Dale Whitcomb for the State."
+
+
+PIPE_PY = os.path.join(os.path.expanduser("~"), ".court-pipeline", "venv", "Scripts", "python.exe")
+
+
+@pytest.mark.skipif(not os.path.exists(PIPE_PY), reason="the pipeline's Python is not on this PC")
+def test_the_pipeline_offers_a_bare_cause_number_as_a_weak_start(tmp_path):
+    from pro_scripts.config import load_settings
+    home = tmp_path / "home"
+    cache = home / ".court-pipeline" / "cache" / "fc_fixture"
+    cache.mkdir(parents=True)
+    segs = [(5.0, "Give me one second."), (96.4, "99017B, Avery Stone."), (300.0, "This next matter is Number 99018-C."),
+            (900.0, "We are in recess.")]
+    with open(cache / "asr_main.jsonl", "w", encoding="utf-8") as f:
+        for t, text in segs:
+            f.write(json.dumps({"t": t, "e": t + 2, "text": text, "words": []}) + "\n")
+    code = ("import json, sys, asr; job={'job_id':'fc_fixture','_cache':sys.argv[1],"
+            "'case':'State v. Avery Stone, Cause No. 99017-B'}; print(json.dumps(asr.findcall_candidates(job)))")
+    env = dict(os.environ, USERPROFILE=str(home), HOME=str(home))
+    r = subprocess.run([PIPE_PY, "-c", code, str(cache)], cwd=load_settings().pipeline_dir, env=env,
+                       capture_output=True, text=True, timeout=120)
+    c = json.loads(r.stdout.strip().splitlines()[-1])
+    bare = [x for x in c if x.get("cause_only")]
+    assert len(bare) == 1 and bare[0]["time"] == 96.4 and bare[0]["name_match"] and bare[0]["score"] == 2
+    worded = next(x for x in c if x["time"] == 300.0)
+    assert worded["kind"] == "start" and not worded.get("cause_only") and worded["score"] > bare[0]["score"]

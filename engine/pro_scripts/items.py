@@ -200,7 +200,7 @@ def speaker_items(files, parts, job):
             "proposal": {"op": "relabel", "code": target} if can and it["kind"] in ("NAME", "MAYBE", "CHECK") else None,
         })
     return out, {"thresholds": s["thresholds"], "prints": s["prints"], "self_test": s["self_test"],
-                 "no_prints": bool(s.get("no_prints"))}
+                 "no_prints": bool(s.get("no_prints")), "single_print": bool(s.get("single_print"))}
 
 
 CALL_RE = re.compile(r"\b(?:this|the)\s+next\s+matter|\bthis\s+matter\b|\bcall(?:ing)?\s+the\s+case|\bcalling\b|"
@@ -219,7 +219,27 @@ def _word_index_at(words, text, pos):
     return len(words) - 1
 
 
+_LEAD_IN = re.compile(r"^\s*(?:okay|ok|all right|alright)[.,!]?\s*$", re.I)
+
+
+def _lead_in(c, segs):
+    """A start candidate whose segment begins the call ("99017B, Avery Stone.") right after the Court's lone
+    "Okay." / "All right." (its own short segment ending within 3 s): the record starts at that lead-in, as a
+    reporter writes it ("THE COURT:  Okay.  99017-B, ...")."""
+    if c["kind"] != "start":
+        return c
+    prev = [s for s in segs if s["e"] <= c["time"] + 0.05 and c["time"] - s["e"] <= 3.0 and s["t"] < c["time"] - 0.05]
+    if prev and _LEAD_IN.match(prev[-1].get("text") or ""):
+        return dict(c, start_at=round(max(0.0, prev[-1]["t"] - 0.25), 2))
+    return c
+
+
 def refine_candidate(c, segs):
+    c = _refine_candidate(c, segs)
+    return _lead_in(c, segs) if c.get("start_at") is None or c.get("cause_only") else c
+
+
+def _refine_candidate(c, segs):
     """Snap a findcall candidate from its recognizer segment to the words themselves.
 
     A segment often holds chatter before the case call ("Give me one second. ... This next matter
@@ -303,11 +323,12 @@ def _calls(starts):
         best = max(g, key=lambda x: (x["score"], -x["time"]))
         ours = any(m.get("cause_match") or m.get("name_match") for m in g)
         cause = any(m.get("cause_match") for m in g)
+        named = any(m.get("cause_match") and m.get("name_match") for m in g)   # number AND defendant's name together
         phrased = any(_CALL_PHRASE.search(m.get("text") or "") for m in g)
         other = (not ours) and any(_CALL_PHRASE.search(m.get("text") or "") and _CASE_ID.search(m.get("text") or "")
                                    for m in g)
         calls.append({"time": best["time"], "start": best.get("start_at", best["time"]), "text": best.get("text_at")
-                      or best.get("text"), "score": best["score"], "ours": ours, "cause": cause, "phrased": phrased,
+                      or best.get("text"), "score": best["score"], "ours": ours, "cause": cause, "named": named, "phrased": phrased,
                       "other_case": other})
     return calls
 
@@ -341,6 +362,11 @@ def record_structure(c):
                           "starts." % " and ".join(_mmss(k["start"]) for k in ours_called))
         return out
     by_cause = [k for k in ours if k["cause"]]
+    named = [k for k in by_cause if k["named"]]
+    if not ours_called and len(by_cause) >= 2 and len(named) == 1:
+        # no worded call, but exactly one place says the cause number together with the defendant's name: that is the
+        # call (a later "in cause number ..." without the name is a mention, not a second call)
+        ours_called = named
     if not ours_called and len(by_cause) >= 2:
         # the cause number is heard more than once and none of it in wording we recognise as a call: never guess
         out.update(problem="called_twice", choices=[_choice(k) for k in by_cause],

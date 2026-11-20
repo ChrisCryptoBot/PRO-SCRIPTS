@@ -291,14 +291,13 @@ def clean_legal_text(text: str, prev_text: str = "") -> str:
     t = re.sub(r"\bma['’]?,\s*am\b", "ma'am", t, flags=re.I)
     t = re.sub(r"\by['’]?\.\s*All\b", "y'all", t)
     t = re.sub(r"\by['’]\s+all\b", "y'all", t, flags=re.I)
-    t = re.sub(r"\bfor\s+Planta\b", "for Plaintiff", t, flags=re.I)
+    # (zero-guess rule: "for Planta" is left as heard; turning it into "for Plaintiff" was a guess)
     t = re.sub(
         r"\b(would|will|could)\s+council\s+(please|state|enter|proceed)\b",
         lambda m: f"{m.group(1)} counsel {m.group(2)}",
         t,
         flags=re.I,
     )
-    t = re.sub(r"\bSo\s+I'll\s+help\s+you,?\s*God\b", "So help you God", t, flags=re.I)
     t = re.sub(r"\bTarant\s+County\b", "Tarrant County", t, flags=re.I)
     t = re.sub(r"\bbank\s+of\s+America\b", "Bank of America", t)
     t = re.sub(r"\bSouth\s+Lake,\s*(?:TX|Texas)\b", "Southlake, Texas", t)
@@ -314,10 +313,8 @@ def clean_legal_text(text: str, prev_text: str = "") -> str:
 
     t = re.sub(r"\b(\d{4}),\s*(19\d{2}|20\d{2})\b", _fix_dob, t)
 
-    # Fix SSN last-4 rendered as "8,000, 546" when previous/same turn mentions Social Security
-    combined_ctx = (prev_text + " " + t).lower()
-    if "social security" in combined_ctx or "last four" in combined_ctx:
-        t = re.sub(r"\b(\d),0{2,3},?\s*(\d{3})\b", r"\1\2", t)
+    # (zero-guess rule: a number heard as "8,000, 546" is no longer squashed into "8546" because the turn mentions a
+    # Social Security number; changing the value from context is a guess a person must make at the audio)
 
     # Identifiers and clock times are written in figures (handbook: "never 'thousand' where the digit is zero")
     t = spoken_identifiers_to_digits(t)
@@ -437,29 +434,13 @@ def resolve_spelled_words(turns: list[dict], expected_names: list[str] | None = 
 
     all_text = " ".join(t["text"] for t in turns)
 
-    # Generic repairs (no name is special-cased here; every rule works from the transcript itself):
-    # 1) The speaker spelled a first name starting with D-E-E, so "D. Ann Whitlock" / "D. Whitlock" is
-    #    really "Dee Ann Whitlock" / "Dee Whitlock", and a name followed by its spelling takes a comma.
-    spelled_dee = any("D-E-E" in t["text"] for t in turns)
-    if spelled_dee:
-        for t in turns:
-            t["text"] = re.sub(r"\bD\.\s+Ann\s+([A-Z][a-z]+)\b", r"Dee Ann \1", t["text"])
-            t["text"] = re.sub(r"\bD\.\s+([A-Z][a-z]+)\b", r"Dee \1", t["text"])
-            t["text"] = re.sub(r"\bD-E-E-A-N-N\b", "D-E-E A-N-N", t["text"])
-            t["text"] = re.sub(r"\bD,\s*D-E-E\s+and\s+A-N-N\b", "Dee, D-E-E, and Ann, A-N-N", t["text"])
+    # Zero-guess rule (2026-11-19): a heard word is never swapped for another word from context.  The earlier
+    # rewrites ("D. Ann" -> "Dee Ann" when D-E-E was spelled elsewhere; any word within a few letters of a name
+    # spelled elsewhere replaced by it) changed what the recognizer heard without an audio check, so they are gone.
+    # Name spellings are checked at the audio by the name check, which only ever proposes.
     for t in turns:
         # "Whitlock. W-H-I-T-L-O-C-K" -> "Whitlock, W-H-I-T-L-O-C-K" (a surname followed by its spelling)
         t["text"] = re.sub(r"\b([A-Z][a-z]{2,})\.\s+((?:[A-Z]-){2,}[A-Z])\b", r"\1, \2", t["text"])
-
-    # 4) Apply discovered fuzzy replacements across all turns (excluding honorific-insensitive stop words)
-    stop_words = {"hanson", "reason", "person", "prison", "season", "lesson", "poison"}
-    for bad, good in replacements.items():
-        if bad.lower() in stop_words:
-            continue
-        pat = re.compile(r"\b" + re.escape(bad) + r"\b")
-        for t in turns:
-            # Skip already hyphen-spelled uppercase tokens
-            t["text"] = pat.sub(good, t["text"])
 
     # 5) Also promote lowercase occurrences of expected_names if provided
     for raw_name in expected_names or []:
@@ -548,11 +529,107 @@ def merge_stacked_turns(turns: list[dict]) -> list[dict]:
     return out
 
 
+# --------------------------------------------------------------------------- court-hearing anchors (2026-11-19)
+# On an undiarized first draft (every turn U:), only turns whose speaker is certain from the words are labeled, so the
+# voice check learns the right voices.  Precision over recall: an ambiguous turn stays U.
+_COURT_CUES = [re.compile(p, re.I) for p in (
+    r"\b(?:the\s+)?next\s+(?:matter|case)\b",
+    r"\bcalling\s+(?:cause|number|the\s+(?:case|matter))\b",
+    r"\bcall(?:s|ing)?\s+(?:the\s+)?case\b",
+    r"\bstate\s+of\s+texas\s+(?:v\.?|vs\.?|versus)\s",
+    r"\b(?:we\s+are|we're|we'll\s+be|we\s+will\s+be|court\s+is|court\s+will\s+be|we\s+stand)\s+(?:in\s+)?(?:recess|adjourned)\b",
+    r"\bstand\s+in\s+recess\b",
+    r"\bobjection(?:'s|\s+is)\s+(?:sustained|overruled)\b",
+    r"^\s*(?:sustained|overruled)[.!]",
+    r"\b(?:motion|request|continuance|plea\s+agreement)\s+is\s+(?:granted|denied)\b",
+    r"\bthe\s+court\s+(?:finds|accepts|grants|denies|will\s+(?:grant|deny|accept|reset|set))\b",
+    r"\b(?:case|matter|this|it)\s+is\s+(?:reset|set|continued)\s+(?:to|for|until)\b",
+    r"\b(?:we're|we\s+are|let's\s+go|go)\s+(?:back\s+)?(?:on|off)\s+the\s+record\b",
+    r"\braise\s+your\s+right\s+hand\b",
+    r"\bdo\s+you\s+solemnly\s+swear\b",
+)]
+_ADDRESSES_BENCH = re.compile(r"\byour\s+hono(?:u)?r\b|\bjudge\s*[,.?!]|^\s*(?:yes|no|thank\s+you|okay)?[,\s]*judge\b", re.I)
+_TITLED = re.compile(r"\b(?:Mr|Ms|Mrs|Miss)\.?\s+([A-Z][a-zA-Z'\-]+)")
+_OPENS_WITH_ADDRESS = re.compile(r"^\s*(?i:(?:okay|ok|all\s+right|alright|so|and|now|thank\s+you)[,.]?\s+){0,2}"
+                                 r"(?:Mr|Ms|Mrs|Miss)\.?\s+([A-Z][a-zA-Z'\-]+)\b")
+_RESPONDS = re.compile(r"^\s*(?:yes|yeah|yep|no|thank\s+you|thanks|good\s+(?:morning|afternoon)|your\s+hono(?:u)?r|"
+                       r"judge|i\s+(?:can|do|am|think|believe|would|will|have)|we\s+(?:can|are|do|would|will))\b", re.I)
+
+
+def counsel_context(expected_names, case_title, roster_labels, all_text):
+    """{surname (lower): code or None} for the people who may be counsel: the expected names and the roster's titled
+    labels, minus the defendant and anyone called as a witness.  A known roster code is reused."""
+    witness = {m.group(1).split()[-1].lower() for m in re.finditer(
+        r"\bcalls?\s+(?:(?:Mr|Ms|Mrs|Miss)\.?\s+)?([A-Z][a-zA-Z'\-]+(?:\s+[A-Z][a-zA-Z'\-]+)?)", all_text or "")}
+    m = re.search(r"\bv(?:s?\.|ersus)\s+([^,]+)", case_title or "", re.I)
+    if m and m.group(1).split():
+        witness.add(m.group(1).split()[-1].lower())
+    out = {}
+    for n in expected_names or []:
+        parts = [p for p in re.findall(r"[A-Za-z'\-]+", n) if p.lower() not in ("mr", "ms", "mrs", "miss", "dr", "judge")]
+        if parts and parts[-1].lower() not in witness:
+            out.setdefault(parts[-1].lower(), None)
+    for code, lab in (roster_labels or {}).items():
+        mm = re.match(r"^\s*(?:MR|MS|MRS|MISS)\.?\s+([A-Za-z'\-]+):?\s*$", lab or "", re.I)
+        if mm and mm.group(1).lower() not in witness:
+            out[mm.group(1).lower()] = code
+    return {"counsel": out, "codes": {}, "roster": dict(roster_labels or {})}
+
+
+def _counsel_code(name, title, anchors, used_codes, custom_labels, speaker_names, all_text):
+    """One code per person: the same surname always gets the same code (the roster's when it has one)."""
+    surname = name.split()[-1]
+    key = surname.lower()
+    code = anchors["codes"].get(key) or anchors["counsel"].get(key)
+    if not code:
+        code = _pick_code([surname[0].upper(), surname[:2].upper(), "AT"], used_codes)
+    used_codes.add(code)
+    anchors["codes"][key] = code
+    if code not in custom_labels:
+        label = anchors["roster"].get(code) or ("%s. %s:" % (title.upper().rstrip("."), surname.upper()) if title
+                                                else _infer_honorific(name, all_text))
+        custom_labels[code] = label if label.endswith(":") else label + ":"
+    if code not in speaker_names or len(name.split()) > len(speaker_names[code].split()):
+        speaker_names[code] = name
+    return code
+
+
+def _court_anchor(txt, prev_txt, prev_code, anchors, used_codes, custom_labels, speaker_names, all_text):
+    """The code for one undiarized court-hearing turn when its words make the speaker certain, else "U"."""
+    m_app = re.search(r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\s+(?i:for\s+(?:the\s+)?(?:Plaintiff|Defendant|State|"
+                      r"Defense|Respondent|Petitioner|Defendant's))\b", txt)
+    if m_app:                                                       # a self-introduction: "<Name> for the State"
+        cand = re.sub(r"^(?:Then|And|So|Well|Yes|Okay|Ok|I|Am|Is|This|Hi|Hello|Morning|Good)\s+", "",
+                      m_app.group(1).strip(), flags=re.I).strip()
+        if cand and cand.split()[-1].lower() not in ("the", "here"):
+            return _counsel_code(cand, None, anchors, used_codes, custom_labels, speaker_names, all_text)
+    bench = bool(_ADDRESSES_BENCH.search(txt))
+    if not bench:
+        opens = _OPENS_WITH_ADDRESS.match(txt)
+        if any(p.search(txt) for p in _COURT_CUES) or (opens and opens.group(1).lower() in anchors["counsel"]):
+            speaker_names["C"] = speaker_names.get("C", "Judge")
+            return "C"
+    if prev_code == "C":                                            # the Court handed the floor to one named counsel
+        named = {m.group(1).lower(): m for m in _TITLED.finditer(prev_txt) if m.group(1).lower() in anchors["counsel"]}
+        if len(named) == 1 and (_RESPONDS.match(txt) or bench):
+            key, m = next(iter(named.items()))
+            if not any(t.group(1).lower() == key for t in _TITLED.finditer(txt)):
+                title = re.match(r"(Mr|Ms|Mrs|Miss)", m.group(0)).group(1) + "."
+                return _counsel_code(m.group(1), title, anchors, used_codes, custom_labels, speaker_names, all_text)
+    return "U"
+
+
+def _court_hearing(proceeding_type):
+    return get_proceeding_rule(proceeding_type)["id"] not in ("oral_deposition", "euo")
+
+
 def infer_speakers_and_labels(
     turns: list[dict],
     hearing_date: str | None = None,
     expected_names: list[str] | None = None,
     proceeding_type: str | None = None,
+    roster_labels: dict[str, str] | None = None,
+    case_title: str | None = None,
 ) -> tuple[list[str], dict[str, str], dict[str, str], dict[str, float] | None]:
     """Identify speaker roles and real names from spoken turns, emitting Pro Scripts part lines.
 
@@ -597,6 +674,15 @@ def infer_speakers_and_labels(
             used_codes.add(code)
             continue
 
+        if _court_hearing(proceeding_type) and any(
+            re.search(pat, joined, re.I)
+            for pat in (r"\b(?:we're|we are) (?:back )?(?:on|off) the record\b", r"\bsolemnly swear\b")
+        ) and not re.search(r"\bcourt reporter\b|\bTexas CSR\b|\bCSR\s*\d+", joined, re.I):
+            # in a court hearing these are the Court's words, not a reporter's (depositions keep the reporter cues)
+            code_for_spk[spk] = "C"
+            used_codes.add("C")
+            speaker_names["C"] = "Judge"
+            continue
         if any(
             re.search(pat, joined, re.I)
             for pat in (
@@ -795,6 +881,9 @@ def infer_speakers_and_labels(
     # when writing the transcript, are one speaker's consecutive pieces joined into one turn.
     cleaned_turns = merge_stacked_turns(cleaned_turns)
     active_examiner: str | None = None
+    court = pr["id"] not in ("oral_deposition", "euo")
+    anchors = counsel_context(expected_names, case_title, roster_labels, all_text)
+    prev_code = None
     for idx, t in enumerate(cleaned_turns):
         spk = t["speaker"]
         txt = normalize_punctuation(t["text"])
@@ -809,7 +898,12 @@ def infer_speakers_and_labels(
             # Per-turn classification for undiarized Whisper/ASR segments
             prev_txt = cleaned_turns[idx - 1]["text"] if idx > 0 else ""
             code = "U"
-            if any(
+            if court:
+                # Court hearings: label only high-confidence anchor turns (precision over recall: a wrong label would
+                # teach the voice check the wrong voice).  Everything else stays U for a person or the voice check.
+                code = _court_anchor(txt, prev_txt, prev_code, anchors, used_codes, custom_labels, speaker_names,
+                                     all_text)
+            elif any(
                 re.search(p, txt, re.I)
                 for p in (
                     r"\bcourt reporter\b",
@@ -854,12 +948,7 @@ def infer_speakers_and_labels(
                 if m_app:
                     cand = re.sub(r"^(?:Then|And|So|Well|Yes|Okay|Ok|I|Am|Is|This|Hi|Hello)\s+", "", m_app.group(1).strip(), flags=re.I).strip()
                     if cand and len(cand.split()) >= 1:
-                        last = cand.split()[-1]
-                        label_str = _infer_honorific(cand, all_text)
-                        code = _pick_code([last[0].upper(), last[:2].upper()], used_codes)
-                        used_codes.add(code)
-                        custom_labels[code] = label_str
-                        speaker_names[code] = cand
+                        code = _counsel_code(cand, None, anchors, used_codes, custom_labels, speaker_names, all_text)
                         active_examiner = code
                 elif re.search(r"\b(?:my name is|full legal name)\b", prev_txt, re.I) or re.search(
                     r"\bsolemnly swear\b", prev_txt, re.I
@@ -868,6 +957,7 @@ def infer_speakers_and_labels(
                     speaker_names["W"] = speaker_names.get("W", "The Witness")
                 elif active_examiner and txt.endswith("?") and len(txt.split()) >= 4:
                     code = active_examiner
+        prev_code = code
         out.append(f"{code}: {_format_sent_double_space(txt)}")
 
     out.append("MARK: adjourn")
@@ -933,6 +1023,8 @@ def upgrade_job_transcript(
         hearing_date=rec.get("hearing_date"),
         expected_names=expected_names,
         proceeding_type=pt,
+        roster_labels=pj.get("labels") or {},
+        case_title=pj.get("case"),
     )
 
     parts_dir = files.parts_dir()

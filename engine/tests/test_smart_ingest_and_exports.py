@@ -62,25 +62,24 @@ def test_smart_speaker_naming_and_spelled_resolution():
     assert labels["C1" if "C1" in labels else next(k for k, v in labels.items() if "OKAFOR" in v)] == "MS. OKAFOR:"
     assert "VG" in labels and labels["VG"] == "THE VIDEOGRAPHER:"
     assert names["R"] == "Pat Example"
-    assert names["W"] == "Dee Ann Whitlock"
-
-    # Spelled names resolved & phonetic typos repaired across transcript
+    # Zero-guess rule (2026-11-19): what the recognizer heard is kept; nothing is replaced from context.
+    # Spelled-out sequences are formatted (that is what was said), and a person fixes the rest at the audio.
     assert "P-E-M-B-E-R-T-O-N" in joined
-    assert "Edith Louise Pemberton" in joined
-    assert "pemberten" not in joined
-    assert "D-E-E" in joined and "W-H-I-T-L-O-C-K" in joined
-    assert "Dee Ann Whitlock" in joined
+    assert "Edith Louise pemberten" in joined            # NOT replaced by the spelling given elsewhere
+    assert "D-E-E" in joined and "W-H-I-T-L-A-C-K" in joined or "W-H-I-T-L-O-C-K" in joined
+    assert "D.  Ann Whitlock" in joined and "Dee Ann" not in joined   # NOT rewritten from the spelling elsewhere
     assert "Michael Delaney" in joined
     assert "Mr. Delaney" in joined
 
-    # Legal/formatting cleanup
+    # Format-only cleanup stays: same sounds, capitals, digits
     assert "ma'am" in joined
-    assert "So help you God" in joined
     assert "Would counsel please" in joined
     assert "Tarrant County" in joined
-    assert "for Plaintiff" in joined
     assert "10/31/1970" in joined
-    assert "8546" in joined
+    # Guesses from context are gone
+    assert "So I'll help you, God" in joined and "So help you God" not in joined
+    assert "for Planta" in joined and "for Plaintiff" not in joined
+    assert "8546" not in joined
     assert not any(ln.startswith("R: It's. It's. It.") for ln in lines)
 
 
@@ -130,7 +129,7 @@ def test_autoscript_minimal_create_ingest_and_exports(client):
     r_txt = client.get(f"/api/jobs/{jid}/export/txt")
     assert r_txt.status_code == 200
     assert "MS. OKAFOR:" in r_txt.text
-    assert "Edith Louise Pemberton" in re.sub(r"\s+", " ", r_txt.text)
+    assert "Edith Louise pemberten" in re.sub(r"\s+", " ", r_txt.text)   # kept as heard (zero-guess rule)
     for marker in ("verikat", "pro-scripts", "pro_scripts", "python-docx"):
         assert marker not in r_txt.text.lower()
 
@@ -163,6 +162,12 @@ def test_undiarized_asr_smart_draft_keeps_turns_distinct(sample_job, monkeypatch
     pj = read_json(sample_job)
     pj["body_minutes"] = [0, 9999]
     json.dump(pj, open(sample_job, "w"))
+    files = JobFiles(sample_job)
+    import os
+    os.makedirs(os.path.dirname(files.record), exist_ok=True)
+    rec = read_json(files.record, {}) or {}
+    rec["proceeding_type"] = "oral_deposition"          # reporter cues belong to depositions (court: see below)
+    json.dump(rec, open(files.record, "w"))
 
     res = drafts.make_first_draft(sample_job, "Riley Scopist", overwrite=True, smart_speakers=True, auto_record=True)
     assert res["turns"] == 3

@@ -240,7 +240,8 @@ def run_hearing(e, g, stamp, model, timeout):
                        "start": times.get(x["id"], (None, None))[0], "end": times.get(x["id"], (None, None))[1]}
                       for x in lines],
             "alignment": pages.get("alignment"),
-            "items": e.call("GET", "/jobs/%s/items" % job)["items"],
+            "items": (itm := e.call("GET", "/jobs/%s/items" % job))["items"],
+            "speaker_meta": itm.get("speaker_meta"),            # which voices the speaker check learned, self-test
             "speakers": {"names": (pj.get("speakers") or {}).get("names") or {}, "labels": pj.get("labels") or {}},
             "runs": [{k: r.get(k) for k in ("stage", "status", "duration_s", "command", "run_by", "attention",
                                             "compute")}
@@ -308,7 +309,7 @@ def report(row, regs, base):
             "dirty") else "", row["versions"].get("transcribe_model")))
     print("  %-34s %10s %10s" % ("measure", "this run", "baseline"))
     keys = ["wer", "missed_speech", "records_missed", "undetected_omissions", "omission_flag_recall", "flag_precision", "flag_recall",
-            "inaudible_false_positives", "inaudible_false_negatives", "inaudible_recovery_rate", "name_accuracy",
+            "inaudible_false_positives", "inaudible_written_over", "inaudible_false_negatives", "inaudible_recovery_rate", "name_accuracy",
             "name_accuracy_checked", "speaker_accuracy", "speaker_accuracy_checked", "speaker_accuracy_identified",
             "real_time_factor"]
     gated = {k for k, _b, _t in gold.GATED}

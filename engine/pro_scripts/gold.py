@@ -231,7 +231,7 @@ def score(reference_text, lines, items=(), names=(), smap=None, omit_min_words=3
         if it.get("kind") == "inaudible":
             occ = (it.get("proposal") or {}).get("occurrence", it.get("occurrence", 0)) or 0
             ina_items[(it.get("line_id"), occ)] = it
-    fp, fn, recovered, proposed = [], 0, 0, 0
+    fp, fn, recovered, proposed, fn_lines = [], 0, 0, 0, []
     for k, (op, i, j) in enumerate(ops):
         if op == "sub" and hyp[j] == INAUD and ref[i] != INAUD:
             # the other words the marker stands for are deletions right beside it (the alignment may put them on
@@ -254,6 +254,19 @@ def score(reference_text, lines, items=(), names=(), smap=None, omit_min_words=3
                 recovered += tokens(fill) == span
         if op == "sub" and ref[i] == INAUD and hyp[j] != INAUD:
             fn += 1
+            fn_lines.append(hyp_line[j])
+
+    # A word written where the verified transcript says (inaudible) is only a failure when nothing sent a person to
+    # it (section 6.3: "0 accepted without a person").  Flagged for review on that line or overlapping it = it passes.
+    flagged_lines = set()
+    for it in items or ():
+        if it.get("kind") not in ("inaudible", "gap", "name"):   # only a flag about the WORDS sends a person there
+            continue
+        sp = _span(it, line_times)
+        for li, ln in enumerate(spoken):
+            if it.get("line_id") == ln["id"] or _overlap(sp, (ln.get("start"), ln.get("end")), tol_s):
+                flagged_lines.add(li)
+    fn_unflagged = sum(1 for li in fn_lines if li not in flagged_lines)
 
     # names
     name_words = {w for n in names or () for w in tokens(n) if len(w) > 1 and w not in TITLES}
@@ -340,7 +353,7 @@ def score(reference_text, lines, items=(), names=(), smap=None, omit_min_words=3
         "substitutions": S, "deletions": D, "insertions": I, "wer": rate(S + D + I, len(ref)),
         "missed_words": len(missed), "missed_speech": rate(len(missed), len(words_ref)),
         "draft_inaudibles": hyp.count(INAUD), "ref_inaudibles": ref.count(INAUD),
-        "inaudible_false_positives": len(fp), "inaudible_false_negatives": fn,
+        "inaudible_false_positives": len(fp), "inaudible_written_over": fn, "inaudible_false_negatives": fn_unflagged,
         "inaudible_proposed": proposed, "inaudible_recovered": recovered,
         "inaudible_recovery_rate": rate(recovered, len(fp)),
         "name_words": len(name_idx), "name_words_correct": name_ok, "name_accuracy": rate(name_ok, len(name_idx)),
@@ -404,7 +417,7 @@ def score_hearing(reference_text, lines, items, names, smap, **kw):
 
 # --------------------------------------------------------------------------- a whole set, and the regression rule
 _SUMS = ("ref_words", "substitutions", "deletions", "insertions", "missed_words", "draft_inaudibles",
-         "ref_inaudibles", "inaudible_false_positives", "inaudible_false_negatives", "inaudible_proposed",
+         "ref_inaudibles", "inaudible_false_positives", "inaudible_written_over", "inaudible_false_negatives", "inaudible_proposed",
          "inaudible_recovered", "name_words", "name_words_correct", "name_words_correct_checked", "turns_scored",
          "turns_correct", "turns_correct_checked", "turns_identified", "turns_identified_correct", "flags",
          "flags_real", "problems", "problems_flagged", "omissions", "omissions_flagged", "undetected_omissions",
