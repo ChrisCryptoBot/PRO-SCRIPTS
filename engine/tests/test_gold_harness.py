@@ -112,3 +112,70 @@ def test_a_slice_with_no_case_call_is_not_scored_for_the_record_search(tmp_path)
     snap["record"] = {"scored": False, "proposed": False, "verified": [0.0, None]}
     s = gold_eval.score_snapshot(snap)
     assert s["records_missed"] is None and s["wer"] == 0.0
+
+
+# --------------------------------------------------------------------------- the isolated engine is always stopped
+class _FakeProc:
+    pid = 0
+
+    def __init__(self):
+        self.waited = 0
+
+    def poll(self):
+        return None
+
+    def wait(self, timeout=None):
+        self.waited += 1
+        return 0
+
+    def kill(self):
+        pass
+
+
+class _FakeLog:
+    closed = False
+
+    def close(self):
+        self.closed = True
+
+
+def test_stopping_the_isolated_engine_ends_its_whole_tree_once(monkeypatch):
+    from pro_scripts import stages
+    killed = []
+    monkeypatch.setattr(stages, "kill_tree", lambda p: killed.append(p))
+    e = gold_eval.Engine.__new__(gold_eval.Engine)       # no real engine: only the stop path
+    e.proc, e.log, e._stopped = _FakeProc(), _FakeLog(), False
+    e.stop()
+    e.stop()                                             # atexit calls it again after `finally` did: harmless
+    assert killed == [e.proc] and e.log.closed and e.proc.waited == 1
+
+
+def test_a_hard_killed_harness_still_ends_the_engine_and_what_it_started():
+    """The job object ends the engine and its children when the harness's handle closes (as the OS does when the
+    harness process is killed outright).  A child that starts a grandchild stands in for the engine and a stage."""
+    import subprocess
+    import time
+    import pytest
+    if os.name != "nt":
+        pytest.skip("job objects are Windows only")
+    import ctypes
+    code = ("import subprocess, sys, time; "
+            "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']); "
+            "print(c.pid, flush=True); time.sleep(120)")
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    try:
+        job = gold_eval._kill_with_parent(p)
+        assert job, "the job object could not be made"
+        # the grandchild starts after the assignment, as a stage does after the engine is up
+        grand = int(p.stdout.readline().strip())
+        ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(job))
+        for _ in range(50):
+            if p.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert p.poll() is not None, "the stand-in engine kept running"
+        out = subprocess.run(["tasklist", "/FI", "PID eq %d" % grand, "/NH"], capture_output=True, text=True).stdout
+        assert str(grand) not in out, "the stand-in stage kept running"
+    finally:
+        if p.poll() is None:
+            p.kill()

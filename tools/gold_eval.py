@@ -32,6 +32,7 @@ pipeline versions and every score, and compared with the last run that passed on
 Review time per audio hour needs a person and is not measured here.
 """
 import argparse
+import atexit
 import datetime as dt
 import glob
 import hashlib
@@ -109,6 +110,56 @@ def _free_port():
     return p
 
 
+def _kill_with_parent(proc):
+    """Windows: put the isolated engine in a job object that ends it, and every stage it starts, when this harness
+    process ends for ANY reason (a hard kill skips `finally` and `atexit`; without this the engine kept running and
+    kept starting pipeline stages).  Returns the job handle (keep it referenced), or None where it cannot be done."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.OpenProcess.restype = wintypes.HANDLE
+
+        class _Basic(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class _Io(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_uint64) for n in ("ReadOperationCount", "WriteOperationCount",
+                                                      "OtherOperationCount", "ReadTransferCount",
+                                                      "WriteTransferCount", "OtherTransferCount")]
+
+        class _Extended(ctypes.Structure):
+            _fields_ = [("BasicLimitInformation", _Basic), ("IoInfo", _Io), ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = _Extended()
+        info.BasicLimitInformation.LimitFlags = 0x2000           # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not k32.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info)):
+            k32.CloseHandle(wintypes.HANDLE(job))
+            return None
+        h = k32.OpenProcess(0x0001 | 0x0100, False, proc.pid)   # PROCESS_TERMINATE | PROCESS_SET_QUOTA
+        ok = bool(h) and bool(k32.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(h)))
+        if h:
+            k32.CloseHandle(wintypes.HANDLE(h))
+        if not ok:
+            k32.CloseHandle(wintypes.HANDLE(job))
+            return None
+        return job                                               # the OS closes it when this process ends
+    except Exception:
+        return None
+
+
 class Engine:
     def __init__(self, settings, work, port=None, device=None, cpu_threads=None):
         import httpx
@@ -129,6 +180,9 @@ class Engine:
         self.log = open(os.path.join(work, "engine.log"), "w", encoding="utf-8")
         self.proc = subprocess.Popen([sys.executable, "-m", "pro_scripts.app"], cwd=ENGINE, env=env,
                                      stdout=self.log, stderr=subprocess.STDOUT)
+        self._stopped = False
+        self._job = _kill_with_parent(self.proc)             # a hard kill of this harness still ends the engine
+        atexit.register(self.stop)                           # a normal exit or an uncaught error ends it too
         self.c = httpx.Client(timeout=120)
         for _ in range(120):
             if self.proc.poll() is not None:
@@ -148,12 +202,24 @@ class Engine:
         return r.json()
 
     def stop(self):
+        """End the isolated engine AND every stage it started (terminate() alone ends only the engine on Windows,
+        and a running chain then keeps going).  Our own child's tree only; safe to call more than once."""
+        if getattr(self, "_stopped", False):
+            return
+        self._stopped = True
+        from pro_scripts import stages
         try:
-            self.proc.terminate()                              # our own child process only
+            stages.kill_tree(self.proc)
             self.proc.wait(timeout=30)
         except Exception:
-            self.proc.kill()
-        self.log.close()
+            try:
+                self.proc.kill()
+            except Exception:
+                pass
+        try:
+            self.log.close()
+        except Exception:
+            pass
 
 
 def wait_chain(e, job, timeout):
