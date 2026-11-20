@@ -169,7 +169,6 @@ def spelling_items(files, parts):
         if not heard or not near:
             continue
         pat = re.compile(r"(?<![A-Za-z-])" + re.escape(heard) + r"(?![A-Za-z-])", re.I)
-        occ = 0
         for p in parts:
             if p.get("code") in SPELL_SKIP or not pat.search(p.get("text") or ""):
                 continue
@@ -181,13 +180,14 @@ def spelling_items(files, parts):
                 summary = "Spelled %s next to %s: listen" % (heard, near)
             out.append({
                 "kind": "name", "subkind": "spelling", "origin": "spelling",
-                "key": "spl|%s|%s|%d" % (heard, near, occ),
+                # keyed by the line, not by a running count: deciding one line must never shift another line's
+                # item onto the decided key (it would vanish); a line that moves gets a fresh item, never none
+                "key": "spl|%s|%s|%s" % (heard, near, p["id"]),
                 "line_id": p["id"], "line_raw": p.get("raw"), "summary": summary,
                 "evidence": {"found": heard, "preferred": near, "spelled": c.get("spelled"),
                              "reason": c.get("reason"), "candidate": c.get("kind")},
                 "proposal": proposal,
             })
-            occ += 1
     return out
 
 
