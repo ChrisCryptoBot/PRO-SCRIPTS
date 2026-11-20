@@ -179,3 +179,11 @@ def test_a_hard_killed_harness_still_ends_the_engine_and_what_it_started():
     finally:
         if p.poll() is None:
             p.kill()
+
+
+def test_a_prompt_off_run_is_never_logged_so_it_never_becomes_the_baseline(tmp_path, capsys):
+    snap = _snapshot()
+    gd, run, log = _setup(tmp_path, snap)
+    assert gold_eval.main([gd, "--rescore", run, "--log", log, "--prompt-off"]) == 0
+    assert not os.path.exists(log)
+    assert "never become the baseline" in capsys.readouterr().out

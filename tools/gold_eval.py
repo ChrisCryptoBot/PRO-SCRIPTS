@@ -243,7 +243,7 @@ def wait_chain(e, job, timeout):
 
 
 # --------------------------------------------------------------------------- one hearing
-def run_hearing(e, g, stamp, model, timeout):
+def run_hearing(e, g, stamp, model, timeout, prompt_off=False):
     name = g["_name"]
     audio = os.path.join(g["_dir"], g.get("audio") or "hearing.wav")
     fields = {"title": g.get("title") or name, "case_surname": "gold%s %s" % (stamp, name), "case_title": g["case"],
@@ -252,6 +252,11 @@ def run_hearing(e, g, stamp, model, timeout):
               "expected_names": g.get("expected_names") or [], "auto_pipeline": True, "format_profile": "none"}
     summ = e.call("POST", "/jobs", json={"who": WHO, "fields": fields})
     job, job_path = summ["job_id"], summ["job_path"]
+    if prompt_off:
+        # E-2 measurement (task 3): the same names, but the recognizer is given no prompt; the engine reads the
+        # prompt from the job's files when transcription starts, and nothing is running on this job yet
+        from pro_scripts import names_prompt
+        names_prompt.set_prompt_enabled(job_path, False, who=WHO)
     t0 = time.time()
     e.call("POST", "/jobs/%s/stages/transcribe" % job, json={"who": WHO, "args": ["--model", model]})
     st = wait_chain(e, job, timeout)
@@ -302,6 +307,7 @@ def run_hearing(e, g, stamp, model, timeout):
                 times[ln["src"]] = (min(a, ln["start"]), max(b, ln["end"]))
     pj = json.load(open(job_path, encoding="utf-8-sig"))
     snap = {"hearing": name, "job_id": job, "chain": st, "record": record, "machine_wall_s": machine_s,
+            "prompt_off": bool(prompt_off),
             "lines": [{"id": x["id"], "code": x["code"], "text": x["text"],
                        "start": times.get(x["id"], (None, None))[0], "end": times.get(x["id"], (None, None))[1]}
                       for x in lines],
@@ -310,7 +316,7 @@ def run_hearing(e, g, stamp, model, timeout):
             "speaker_meta": itm.get("speaker_meta"),            # which voices the speaker check learned, self-test
             "speakers": {"names": (pj.get("speakers") or {}).get("names") or {}, "labels": pj.get("labels") or {}},
             "runs": [{k: r.get(k) for k in ("stage", "status", "duration_s", "command", "run_by", "attention",
-                                            "compute")}
+                                            "compute", "asr_prompt_sha256")}
                      for r in e.call("GET", "/jobs/%s/stages" % job)["runs"]],
             "metrics": e.call("GET", "/jobs/%s/metrics" % job),
             "name_check": (e.call("GET", "/jobs/%s/expected-names" % job) or {}).get("audio_check"),
@@ -409,9 +415,14 @@ def main(argv=None):
     ap.add_argument("--device", choices=("auto", "cpu", "cuda"), help="where the recognizer runs (default: auto)")
     ap.add_argument("--only", help="comma-separated hearing folder names to run (default: all)")
     ap.add_argument("--cpu-threads", type=int, help="recognizer threads on the processor (default 4)")
+    ap.add_argument("--prompt-off", action="store_true",
+                    help="transcribe with no recognizer prompt (same names) to measure the prompt; never logged")
     ap.add_argument("--include-unverified", action="store_true",
                     help="also run hearings whose gold.json says verified: false (for trying things out only)")
     o = ap.parse_args(argv)
+    if o.prompt_off and not o.no_log:
+        print("--prompt-off: not logged (a prompt-off run must never become the baseline)")
+        o.no_log = True
     from pro_scripts.config import load_settings
     settings = load_settings()
     hs = hearings(o.gold_dir)
@@ -451,7 +462,7 @@ def main(argv=None):
                 t0 = time.time()
                 print("[%s] running ..." % g["_name"], flush=True)
                 try:
-                    snap = run_hearing(e, g, stamp, model, o.timeout)
+                    snap = run_hearing(e, g, stamp, model, o.timeout, prompt_off=o.prompt_off)
                 except Exception as ex:
                     problems.append("%s: %s" % (g["_name"], ex))
                     print("[%s] FAILED: %s" % (g["_name"], ex), flush=True)
@@ -481,7 +492,8 @@ def main(argv=None):
     regs = gold.regressions(base["aggregate"], agg, strict=o.strict) if base else []
     row = {"run_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"), "set": sid,
            "gold_dir_name": os.path.basename(os.path.abspath(o.gold_dir)), "versions": dict(
-               versions(settings, model), compute=_compute_used(snaps)),
+               versions(settings, model), compute=_compute_used(snaps),
+               prompt_off=any(sn.get("prompt_off") for sn in snaps)),
            "rescored_from": os.path.basename(os.path.abspath(o.rescore)) if o.rescore else None,
            "run_dir": run_dir, "aggregate": agg, "hearings": per, "baseline_run_at": base and base["run_at"],
            "regressions": regs, "passed": not regs, "strict": bool(o.strict)}
