@@ -145,3 +145,11 @@ def test_deciding_one_line_never_hides_the_same_difference_on_another_line(sampl
     second = [it for it in spl if it["line_id"] == "part01.txt:3"]
     assert len(second) == 1 and second[0]["status"] == "pending"
     assert next(it for it in spl if it["id"] == first["id"])["status"] == "accepted"
+
+
+def test_a_number_and_a_year_become_a_date_only_when_a_date_of_birth_is_being_given():
+    assert sd.clean_legal_text("1031, 1970.", prev_text="What is your date of birth?") == "10/31/1970."
+    assert sd.clean_legal_text("I was born 1031, 1970.") == "I was born 10/31/1970."
+    assert sd.clean_legal_text("We paid 1215, 2019 was the year.") == "We paid 1215, 2019 was the year."
+    assert sd.clean_legal_text("Unit 1031, 1970 Main Street.", prev_text="Where do you live?") == \
+        "Unit 1031, 1970 Main Street."
