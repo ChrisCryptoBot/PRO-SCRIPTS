@@ -128,3 +128,20 @@ def test_the_draft_writes_its_spelling_candidates_with_the_job(sample_job):
     assert "pemberten" in text
     items = items_mod.load(files)["items"]
     assert any(it.get("origin") == "spelling" and it["evidence"]["found"] == "pemberten" for it in items)
+
+
+def test_deciding_one_line_never_hides_the_same_difference_on_another_line(sample_job):
+    """Keys are per line: the reporter fixes the first "pemberten" and accepts its item; the second line's item must
+    stay open (a running count would shift it onto the decided key and it would disappear)."""
+    lines = ["A:  My mother is Edith pemberten.", "Q:  And your aunt?", "A:  Also a pemberten."]
+    files = _job_with_lines(sample_job, lines, CANDS[:1])
+    data = items_mod.refresh(sample_job)
+    first = next(it for it in data["items"] if it.get("origin") == "spelling" and it["line_id"] == "part01.txt:1")
+    items_mod.mark_decided(files, first["id"], "accepted", "Riley Scopist", {"op": "edit"})
+    with open(os.path.join(files.parts_dir(), "part01.txt"), "w", encoding="utf-8") as f:
+        f.write("A:  My mother is Edith Pemberton.\nQ:  And your aunt?\nA:  Also a pemberten.\n")
+    data = items_mod.refresh(sample_job)
+    spl = [it for it in data["items"] if it.get("origin") == "spelling"]
+    second = [it for it in spl if it["line_id"] == "part01.txt:3"]
+    assert len(second) == 1 and second[0]["status"] == "pending"
+    assert next(it for it in spl if it["id"] == first["id"])["status"] == "accepted"
