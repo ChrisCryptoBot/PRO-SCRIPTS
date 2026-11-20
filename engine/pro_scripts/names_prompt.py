@@ -487,6 +487,31 @@ def suggest_from_first_pass(texts, known=()):
     return sorted(out, key=lambda g: -sum(g["counts"]))
 
 
+def spelled_suggestions(cand_file, texts, known=(), already=()):
+    """A name spelled out in the hearing that the draft also heard another way (the draft's spelling candidates):
+    both spellings are offered, the spelled one first.  Never added automatically; nothing already listed."""
+    known_keys = set()
+    for k in known:
+        known_keys.update(norm(k).split())
+    shown = {norm(s) for g in already for s in g.get("spellings") or []}
+    joined = " ".join(texts)
+    out, seen = [], set()
+    for c in cand_file.get("candidates") or []:
+        spelled = re.sub(r"[^A-Za-z]", "", c.get("spelled") or "").title()
+        other = c.get("heard") if c.get("kind") == "word_vs_spelling" else c.get("near")
+        other = re.sub(r"[^A-Za-z']", "", other or "")
+        if len(spelled) < 3 or not other or norm(spelled) == norm(other):
+            continue
+        other = other[:1].upper() + other[1:]
+        pair = (norm(spelled), norm(other))
+        if pair in seen or any(p in known_keys or p in shown for p in pair):
+            continue
+        seen.add(pair)
+        counts = [max(1, len(re.findall(r"\b%s\b" % re.escape(w), joined, re.I))) for w in (spelled, other)]
+        out.append({"spellings": [spelled, other], "counts": counts, "source": "spelled"})
+    return out
+
+
 # --------------------------------------------------------------------------- what the API shows
 def payload(job_path, ranked=None, last_sent_sha=None, texts=None):
     """The list as the panel shows it: ranked, with the cut line, the exact prompt and any suggestions."""
@@ -497,7 +522,9 @@ def payload(job_path, ranked=None, last_sent_sha=None, texts=None):
     p = state.get("prompt") or {}
     sent = "" if state.get("prompt_off") else (p.get("text") or "")
     sent_sha = hashlib.sha256(sent.encode("utf-8")).hexdigest()
-    sugg = suggest_from_first_pass(texts or [], known=[e["name"] for e in state["entries"]]) if texts else []
+    known = [e["name"] for e in state["entries"]]
+    sugg = suggest_from_first_pass(texts or [], known=known) if texts else []
+    sugg += spelled_suggestions(read_json(files.spelling_candidates, {}) or {}, texts or [], known, sugg)
     return {
         "entries": ranked,
         "prompt": {k: p.get(k) for k in ("text", "tokens", "limit", "included", "total", "cut_index", "over_budget", "base_tokens", "how")}
