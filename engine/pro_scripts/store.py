@@ -117,6 +117,10 @@ class JobFiles:
         return self.p("review_items.json")
 
     @property
+    def spelling_candidates(self):
+        return self.p("spelling_candidates.json")
+
+    @property
     def stages(self):
         return self.p("stages.jsonl")
 

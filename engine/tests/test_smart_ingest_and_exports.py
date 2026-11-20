@@ -80,7 +80,12 @@ def test_smart_speaker_naming_and_spelled_resolution():
     assert "So I'll help you, God" in joined and "So help you God" not in joined
     assert "for Planta" in joined and "for Plaintiff" not in joined
     assert "8546" not in joined
-    assert not any(ln.startswith("R: It's. It's. It.") for ln in lines)
+    # heard stutters are words the recognizer heard: kept (zero-guess rule), whether said is decided at the audio
+    assert "It's.  It's.  It." in joined
+    # the spelling differences are offered to a person, never applied
+    cands = meta["spelling_candidates"]
+    assert any(c["heard"] == "pemberten" and c["near"] == "Pemberton" for c in cands)
+    assert any(c["kind"] == "spelling_vs_word" and c["heard"] == "W-H-I-T-L-A-C-K" for c in cands)
 
 
 def test_autoscript_minimal_create_ingest_and_exports(client):

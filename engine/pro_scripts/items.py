@@ -148,6 +148,49 @@ def inaudible_items(files, parts):
     return out
 
 
+SPELL_SKIP = {"X", "B", "N", "S", "SW", "WIT", "EO", "EA", "DEO", "DEA", "MARK"}   # structure lines, not speech
+
+
+def spelling_items(files, parts):
+    """Spelling differences the draft noticed and, by the zero-guess rule, did NOT apply
+    (`pro_scripts/spelling_candidates.json`, written by the smart draft):
+      word_vs_spelling   a heard word close to a name spelled out elsewhere ("pemberten", P-E-M-B-E-R-T-O-N):
+                         the item proposes the spelled form; a person accepts it or keeps the line as it is;
+      spelling_vs_word   a spelling one letter off the word beside it (W-H-I-T-L-A-C-K after "Whitlock"):
+                         nothing is proposed (either could be what was said); a person listens.
+    One item per line the heard form is still on; a line a person already changed no longer matches, so its item is
+    superseded on the next refresh."""
+    data = read_json(files.spelling_candidates)
+    if not data or not data.get("candidates"):
+        return []
+    out = []
+    for c in data["candidates"]:
+        heard, near = c.get("heard") or "", c.get("near") or ""
+        if not heard or not near:
+            continue
+        pat = re.compile(r"(?<![A-Za-z-])" + re.escape(heard) + r"(?![A-Za-z-])", re.I)
+        occ = 0
+        for p in parts:
+            if p.get("code") in SPELL_SKIP or not pat.search(p.get("text") or ""):
+                continue
+            proposal = None
+            if c.get("kind") == "word_vs_spelling":
+                proposal = {"op": "edit", "text": pat.sub(near, p["text"]), "preferred": near}
+                summary = "%s -> %s? (%s): listen" % (heard, near, c.get("reason") or "spelled elsewhere")
+            else:
+                summary = "Spelled %s next to %s: listen" % (heard, near)
+            out.append({
+                "kind": "name", "subkind": "spelling", "origin": "spelling",
+                "key": "spl|%s|%s|%d" % (heard, near, occ),
+                "line_id": p["id"], "line_raw": p.get("raw"), "summary": summary,
+                "evidence": {"found": heard, "preferred": near, "spelled": c.get("spelled"),
+                             "reason": c.get("reason"), "candidate": c.get("kind")},
+                "proposal": proposal,
+            })
+            occ += 1
+    return out
+
+
 def gap_items(files, parts, alignment):
     g = read_json(os.path.join(files.review_dir(), "gaps_out.json"))
     if not g:
@@ -482,7 +525,7 @@ def refresh(job_path):
     from .undrafted import run_check                # heard in the first pass but missing from the draft
     from .jobs import record_decided
     und, und_status = run_check(files, parts, job, gaps, record_decided(files))
-    fresh = record_item(files) + inaudible_items(files, parts) + gaps + und + spk
+    fresh = record_item(files) + inaudible_items(files, parts) + gaps + und + spk + spelling_items(files, parts)
     existing = {it["key"]: it for it in data["items"]}
     seen = set()
     for f in fresh:
@@ -498,7 +541,9 @@ def refresh(job_path):
                  decided_by=None, decided_at=None, decision=None)
         data["items"].append(f)
     for it in data["items"]:
-        if it["status"] == "pending" and it.get("kind") != "name" and it["key"] not in seen:
+        # name items come from the name checks, which merge their own; only the draft's spelling items are rebuilt here
+        if it["status"] == "pending" and (it.get("kind") != "name" or it.get("origin") == "spelling") \
+                and it["key"] not in seen:
             it["status"] = "superseded"
     checks = read_json(os.path.join(files.work_dir(), "checks.json"))
     data["checks"] = checks["items"] if checks else []

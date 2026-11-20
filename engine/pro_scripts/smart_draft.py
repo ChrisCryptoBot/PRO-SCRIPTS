@@ -283,10 +283,8 @@ def clean_legal_text(text: str, prev_text: str = "") -> str:
     if not t:
         return ""
 
-    # Strip repeated meaningless leading stutters before an actual sentence/name
-    t = re.sub(r"^(?:(?:It's|It|And|Uh|Um)\.\s+){2,}(?=[A-Z])", "", t)
-    if re.fullmatch(r"(?:It's\.\s*){1,3}It\.?", t, re.I):
-        return ""
+    # (zero-guess rule: repeated leading "It. It. And." and a turn of only "It's. It's. It." are no longer deleted;
+    # they are words the recognizer heard, and whether they were said is decided at the audio)
 
     t = re.sub(r"\bma['’]?,\s*am\b", "ma'am", t, flags=re.I)
     t = re.sub(r"\by['’]?\.\s*All\b", "y'all", t)
@@ -326,8 +324,10 @@ def clean_legal_text(text: str, prev_text: str = "") -> str:
     return t
 
 
-def _reconstruct_spelled_sequences(turns: list[dict], expected_names: list[str] | None = None) -> tuple[list[dict], dict[str, str]]:
-    """Format spelled-out letter sequences with hyphens (D-E-E) and collect canonical proper nouns."""
+def _reconstruct_spelled_sequences(turns: list[dict], expected_names: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+    """Format spelled-out letter sequences with hyphens (D-E-E), exactly as heard, and list the spelling candidates:
+    a heard word close to a name spelled elsewhere, or a spelling one letter off the word beside it.  Candidates are
+    for a person (review items); nothing in the text is changed because of them."""
     known_names: list[str] = []
     for n in expected_names or []:
         for tok in re.findall(r"[A-Za-z][A-Za-z'-]{1,}", str(n)):
@@ -341,7 +341,7 @@ def _reconstruct_spelled_sequences(turns: list[dict], expected_names: list[str] 
         if w not in known_names:
             known_names.append(w)
 
-    replacements: dict[str, str] = {}
+    candidates: list[dict] = []          # spelling differences for a person to decide (never applied here)
 
     for idx, turn in enumerate(turns):
         txt = turn["text"]
@@ -376,24 +376,31 @@ def _reconstruct_spelled_sequences(turns: list[dict], expected_names: list[str] 
             if spelled_raw in {"I", "IA", "AM", "IN", "AT", "ON", "TO", "BY"}:
                 return raw_seq
             # Avoid turning "at and T" etc. (that has "at" len 2, already filtered)
-            # Check if preceding words in same/previous turn give the canonical word (e.g. "Whitlock. W H I T L A C K.")
+            # A word just before it (same or previous turn), or an expected name, that is ONE letter off the spelling
+            # ("Whitlock. W H I T L A C K."): zero-guess rule, the letters stay exactly as heard and the difference
+            # goes to a person (a spelling candidate).  Which one is right is decided at the audio, never here.
             before_slice = txt[: m.start()].strip()
             candidate_words = re.findall(r"[A-Za-z]{3,}", before_slice[-60:]) + re.findall(r"[A-Za-z]{3,}", prev_txt[-80:])
-            best_word = None
+            near_word = None
             for cand in reversed(candidate_words):
                 clow = cand.lower()
                 if clow in {"spell", "name", "last", "first", "then", "and", "your", "that", "how", "yes"}:
                     continue
                 if len(cand) == len(spelled_raw) and _edit_distance(cand, spelled_raw) <= 1:
-                    best_word = cand.title()
+                    near_word = cand.title()
                     break
-            if not best_word:
+            if not near_word:
                 for kn in known_names:
                     if len(kn) == len(spelled_raw) and _edit_distance(kn, spelled_raw) <= 1:
-                        best_word = kn.title()
+                        near_word = kn.title()
                         break
+            spelled_form = "-".join(spelled_raw)
+            if near_word and near_word.upper() != spelled_raw:
+                _add(candidates, {"kind": "spelling_vs_word", "heard": spelled_form, "near": near_word,
+                                  "spelled": spelled_form,
+                                  "reason": "spelled %s next to %s (one letter different)" % (spelled_form, near_word)})
 
-            canonical = (best_word or spelled_raw.title())
+            canonical = spelled_raw.title()                  # what was spelled, as heard
             if canonical.lower() not in {"and", "the", "for"}:
                 if canonical not in known_names and len(canonical) >= 3:
                     known_names.append(canonical)
@@ -413,24 +420,42 @@ def _reconstruct_spelled_sequences(turns: list[dict], expected_names: list[str] 
                             continue
                         if abs(len(wlow) - len(clow)) > 2:
                             continue
+                        close = False
                         if len(clow) >= 7 and _edit_distance(wlow, clow) <= 3 and len(wlow) >= 6:
-                            if _phonetic_key(wlow)[:4] == _phonetic_key(clow)[:4] or wlow[1:6] in clow:
-                                replacements[w] = canonical
+                            close = _phonetic_key(wlow)[:4] == _phonetic_key(clow)[:4] or wlow[1:6] in clow
                         elif len(clow) >= 5 and _edit_distance(wlow, clow) <= 1 and w[0].isupper():
-                            replacements[w] = canonical
+                            close = True
+                        if close:                        # never replaced: offered to a person (zero-guess rule)
+                            _add(candidates, {"kind": "word_vs_spelling", "heard": w, "near": canonical,
+                                              "spelled": spelled_form,
+                                              "reason": "spelled elsewhere as %s" % spelled_form})
 
-            # Format cleanly as "D-E-E" / "P-O-I-N-D-E-X-T-E-R"
-            return prefix_head + "-".join(canonical.upper())
+            # Format cleanly as "D-E-E" / "P-O-I-N-D-E-X-T-E-R" (the letters as heard)
+            return prefix_head + spelled_form
 
         turn["text"] = SPELLING_SEQ_RE.sub(_repl_spell, txt)
 
-    return turns, replacements
+    return turns, candidates
 
 
-def resolve_spelled_words(turns: list[dict], expected_names: list[str] | None = None) -> list[dict]:
-    """Resolve spelled names, contextual first+last name pairs, and phonetic ASR typos."""
+def _pair(c):
+    return frozenset(re.sub(r"[^a-z]", "", s.lower()) for s in (c["heard"], c["near"]))
+
+
+def _add(candidates, c):
+    # one difference is one candidate, whichever side it was found from ("Whitlock" beside W-H-I-T-L-A-C-K)
+    if not any(_pair(x) == _pair(c) for x in candidates):
+        candidates.append(c)
+
+
+def resolve_spelled_words(turns: list[dict], expected_names: list[str] | None = None,
+                          candidates: list | None = None) -> list[dict]:
+    """Format spelled names and apply format-only cleanup.  Spelling candidates (see
+    `_reconstruct_spelled_sequences`) are appended to `candidates` when a list is given; they never change the text."""
     turns = [{"speaker": t["speaker"], "text": t["text"]} for t in turns]
-    turns, replacements = _reconstruct_spelled_sequences(turns, expected_names=expected_names)
+    turns, found = _reconstruct_spelled_sequences(turns, expected_names=expected_names)
+    if candidates is not None:
+        candidates.extend(found)
 
     all_text = " ".join(t["text"] for t in turns)
 
@@ -635,7 +660,8 @@ def infer_speakers_and_labels(
 
     Returns ``(part_lines, custom_labels, speaker_names, meta)``.
     """
-    cleaned_turns = resolve_spelled_words(turns, expected_names=expected_names)
+    spelling_candidates: list[dict] = []           # for a person (review items); never applied to the text
+    cleaned_turns = resolve_spelled_words(turns, expected_names=expected_names, candidates=spelling_candidates)
     if not cleaned_turns:
         return (["N:                   P-R-O-C-E-E-D-I-N-G-S:", "N:", "MARK: adjourn"], {}, {}, None)
 
@@ -961,7 +987,8 @@ def infer_speakers_and_labels(
         out.append(f"{code}: {_format_sent_double_space(txt)}")
 
     out.append("MARK: adjourn")
-    return out, custom_labels, speaker_names, {"turns": len(cleaned_turns), "speakers_named": len(speaker_names)}
+    return out, custom_labels, speaker_names, {"turns": len(cleaned_turns), "speakers_named": len(speaker_names),
+                                               "spelling_candidates": spelling_candidates}
 
 
 def extract_proper_nouns_from_text(text: str) -> list[str]:
@@ -1034,6 +1061,9 @@ def upgrade_job_transcript(
         os.remove(old_part)
     atomic_write_text(os.path.join(parts_dir, "part01.txt"), "\n".join(lines) + "\n")
     after = parts_hash(parts_dir)
+    # spelling differences the draft noticed but did not apply (zero-guess rule): the review list offers them
+    cands = (meta or {}).pop("spelling_candidates", None) or []
+    write_json(files.spelling_candidates, {"parts_sha256": after, "candidates": cands})
 
     old_labels = dict(pj.get("labels") or {})
     old_names = dict((pj.get("speakers") or {}).get("names") or {})
@@ -1082,7 +1112,8 @@ def upgrade_job_transcript(
         reviewer=who,
         input_sha256=before,
         output_sha256=after,
-        after={"labels": pj["labels"], "speaker_names": speaker_names, **(meta or {})},
+        after={"labels": pj["labels"], "speaker_names": speaker_names, **(meta or {}),
+               "spelling_candidates": len(cands)},
     )
     return {
         "turns": (meta or {}).get("turns", 0),
