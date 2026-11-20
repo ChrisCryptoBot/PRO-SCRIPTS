@@ -277,6 +277,9 @@ def spoken_clock_times(t: str) -> str:
     return _CLOCK_RE.sub(repl, t)
 
 
+_DOB_CUE = re.compile(r"\b(?:date\s+of\s+birth|birth\s*date|birthday|born|d\.?\s?o\.?\s?b\.?)\b", re.I)
+
+
 def clean_legal_text(text: str, prev_text: str = "") -> str:
     """Fix common courtroom/deposition ASR glitches without altering substantive testimony."""
     t = re.sub(r"\s+", " ", text or "").strip()
@@ -309,7 +312,10 @@ def clean_legal_text(text: str, prev_text: str = "") -> str:
             return f"{mm:02d}/{dd:02d}/{yr}"
         return m.group(0)
 
-    t = re.sub(r"\b(\d{4}),\s*(19\d{2}|20\d{2})\b", _fix_dob, t)
+    # only where a date of birth is being given (asked in this turn or the one before): "1215, 2019" in other talk
+    # is a number and a year, and reading it as a date would change what was said
+    if _DOB_CUE.search(t) or _DOB_CUE.search(prev_text or ""):
+        t = re.sub(r"\b(\d{4}),\s*(19\d{2}|20\d{2})\b", _fix_dob, t)
 
     # (zero-guess rule: a number heard as "8,000, 546" is no longer squashed into "8546" because the turn mentions a
     # Social Security number; changing the value from context is a guess a person must make at the audio)
